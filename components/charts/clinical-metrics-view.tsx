@@ -137,7 +137,7 @@ export function ClinicalMetricsView({
 						</div>
 					</div>
 
-					{latestSnapshot && (
+					{/* {latestSnapshot && (
 						<div className="flex flex-wrap items-center gap-3">
 							{(latestSnapshot.latestREVA || latestSnapshot.latestLEVA) && (
 								<div className="min-w-[230px] rounded-xl border border-[#dbe5ef] bg-[#f8fafd] px-4 py-3 dark:border-slate-700 dark:bg-slate-800/70">
@@ -159,7 +159,7 @@ export function ClinicalMetricsView({
 								</div>
 							)}
 						</div>
-					)}
+					)} */}
 				</div>
 			</div>
 

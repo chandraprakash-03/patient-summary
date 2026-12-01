@@ -206,7 +206,19 @@ export function ObservationsView({
 }: ObservationsViewProps) {
 	const [activeMode, setActiveMode] = useState<ObservationMode>("longitudinalMatrix");
 	const [showBaselineComparison, setShowBaselineComparison] = useState<boolean>(false);
-	const [visitDetailsTab, setVisitDetailsTab] = useState<"diagnosis" | "systemic" | "medications" | "procedures" | "other">("diagnosis");
+	const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
+		"RE-Anterior Segment": true,
+		"RE-Posterior Segment": true,
+		"LE-Anterior Segment": true,
+		"LE-Posterior Segment": true,
+		diagnosis: true,
+		medications: true,
+		procedures: true,
+		other: true,
+	});
+	const toggleSection = (key: string) => {
+		setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+	};
 
 	// Sorted visits from oldest to latest
 	const visits = useMemo(() => {
@@ -228,24 +240,49 @@ export function ObservationsView({
 	const isLatestSelected = inspectorVisitIndex === visits.length - 1;
 	const isBaselineSelected = inspectorVisitIndex === 0;
 
-	// State for Anterior & Posterior Comparison Filter (Within ±3 visits or Baseline)
+	// State for Anterior & Posterior Comparison Filter (Compare up to 3 visits: selected + 2 others within ±3 visits or Baseline)
 	const [isCompareMode, setIsCompareMode] = useState<boolean>(false);
-	const [compareVisitIndex, setCompareVisitIndex] = useState<number | null>(null);
+	const [compareVisitIndices, setCompareVisitIndices] = useState<number[]>([]);
 
-	const isComparing = isCompareMode && compareVisitIndex !== null && compareVisitIndex !== inspectorVisitIndex;
-	const earlierVisitIndex = isComparing ? Math.min(inspectorVisitIndex, compareVisitIndex!) : inspectorVisitIndex;
-	const laterVisitIndex = isComparing ? Math.max(inspectorVisitIndex, compareVisitIndex!) : inspectorVisitIndex;
-	const earlierVisit = visits[earlierVisitIndex];
-	const laterVisit = visits[laterVisitIndex];
+	const getDefaultCompareIndices = (anchorIndex: number, totalVisits: number): number[] => {
+		if (totalVisits <= 1) return [];
+		if (totalVisits === 2) return [anchorIndex === 0 ? 1 : 0];
+		if (anchorIndex === 0) return [1, 2];
+		if (anchorIndex === totalVisits - 1) return [totalVisits - 3, totalVisits - 2];
+		return [anchorIndex - 1, anchorIndex + 1];
+	};
+
+	const validCompareIndices = useMemo(() => {
+		const unique = Array.from(new Set(compareVisitIndices));
+		return unique
+			.filter((idx) => idx >= 0 && idx < visits.length && idx !== inspectorVisitIndex)
+			.slice(0, 2);
+	}, [compareVisitIndices, visits.length, inspectorVisitIndex]);
+
+	const isComparing = isCompareMode && validCompareIndices.length > 0;
+	const comparedVisitIndices = useMemo(() => {
+		if (!isComparing) return [inspectorVisitIndex];
+		return Array.from(new Set([inspectorVisitIndex, ...validCompareIndices])).sort((a, b) => a - b);
+	}, [isComparing, inspectorVisitIndex, validCompareIndices]);
+
+	const formatShortVisitLabel = (idx: number) =>
+		idx === 0 ? "Initial" : idx === visits.length - 1 ? "Latest" : `V${idx + 1}`;
+
+	const handleSelectVisit = (newIdx: number) => {
+		setInspectorVisitIndex(newIdx);
+		setCompareVisitIndices(
+			isCompareMode ? getDefaultCompareIndices(newIdx, visits.length) : []
+		);
+	};
 
 	// Check if any filter or non-default state is active (for Reset button)
-	const isResetAvailable = !isLatestSelected || isCompareMode || compareVisitIndex !== null || timelineScope !== "all";
+	const isResetAvailable = !isLatestSelected || isCompareMode || validCompareIndices.length > 0 || timelineScope !== "all";
 
 	// Reset inspector visit when visits change
 	useEffect(() => {
 		if (visits.length > 0) {
 			setInspectorVisitIndex(visits.length - 1);
-			setCompareVisitIndex(null);
+			setCompareVisitIndices([]);
 			setIsCompareMode(false);
 		}
 	}, [visits]);
@@ -341,15 +378,15 @@ export function ObservationsView({
 
 
 
-	// Visit Details: Diagnoses for inspected visit
-	const inspectedDiagnoses = useMemo(() => {
-		if (!inspectedVisit) return { re: [], le: [], be: [], totalCount: 0 };
-		const diag = (inspectedVisit as any).diag;
-		if (!diag) return { re: [], le: [], be: [], totalCount: 0 };
+	// Visit Details Helpers (reusable across single-visit & comparison modes)
+	const getVisitDiagnoses = (visit: any) => {
+		if (!visit) return { re: [] as string[], le: [] as string[], be: [] as string[], totalCount: 0 };
+		const diag = visit.diag;
+		if (!diag) return { re: [] as string[], le: [] as string[], be: [] as string[], totalCount: 0 };
 
-		const extractList = (val: any) => {
+		const extractList = (val: any): string[] => {
 			if (!val) return [];
-			if (Array.isArray(val)) return val.filter(Boolean);
+			if (Array.isArray(val)) return val.filter(Boolean).map(String);
 			if (typeof val === "string") {
 				return val.split(";").map((s) => s.trim()).filter((s) => s && s !== "-");
 			}
@@ -360,84 +397,16 @@ export function ObservationsView({
 		const le = extractList(diag.le || diag[1]);
 		const be = extractList(diag.be || diag.all || diag.general);
 
-		return {
-			re,
-			le,
-			be,
-			totalCount: re.length + le.length + be.length,
-		};
-	}, [inspectedVisit]);
+		return { re, le, be, totalCount: re.length + le.length + be.length };
+	};
 
-	// Visit Details: Systemic History for inspected visit
-	const inspectedSystemic = useMemo(() => {
-		if (!inspectedVisit) return { active: [], ruledOut: [] };
-		const s = inspectedVisit.s || {};
-		const rf = inspectedVisit.raw_fields || {};
-
-		const rawHistory = rf.historydesc_241 || s.h || "";
-		const rawDuration = rf.duration_243 || s.d || "";
-		const rawResult = rf.resultvalue_242 || s.p || "";
-		const rawNeg = s.neg_h || "";
-
-		const activeList: Array<{ name: string; recordedDuration: string; currentDuration: string }> = [];
-		const ruledOutList: string[] = [];
-
-		const ignoreList = [
-			"remarks", "remark", "identification marks", "identification mark",
-			"id marks", "id mark", "others"
-		];
-
-		if (rawHistory) {
-			const diseases = rawHistory.split(";").map((d: string) => d.trim()).filter(Boolean);
-			const durations = rawDuration ? rawDuration.split(";").map((d: string) => d.trim()) : [];
-			const results = rawResult ? rawResult.split(";").map((r: string) => r.trim()) : [];
-
-			diseases.forEach((disease: string, idx: number) => {
-				if (ignoreList.includes(disease.toLowerCase())) return;
-
-				if (results.length > idx && (results[idx] === "0" || results[idx]?.toUpperCase() === "NO")) {
-					ruledOutList.push(disease);
-					return;
-				}
-
-				const recDur = durations[idx] || "";
-				let visitDateObj = new Date();
-				try {
-					if (inspectedVisit.d) visitDateObj = parseISO(inspectedVisit.d);
-				} catch {
-					visitDateObj = new Date();
-				}
-
-				const onset = calculateOnsetDate(visitDateObj, recDur);
-				const curDur = formatDurationBreakdown(onset, new Date());
-
-				activeList.push({
-					name: disease,
-					recordedDuration: recDur,
-					currentDuration: curDur,
-				});
-			});
-		}
-
-		if (rawNeg) {
-			rawNeg.split(";").map((d: string) => d.trim()).filter(Boolean).forEach((d: string) => {
-				if (!ruledOutList.includes(d) && !ignoreList.includes(d.toLowerCase())) {
-					ruledOutList.push(d);
-				}
-			});
-		}
-
-		return { active: activeList, ruledOut: ruledOutList };
-	}, [inspectedVisit]);
-
-	// Visit Details: Medications for inspected visit
-	const inspectedMedications = useMemo(() => {
-		if (!inspectedVisit || !inspectedVisit.m) return [];
-		return inspectedVisit.m.map((med: any) => {
+	const getVisitMedications = (visit: any) => {
+		if (!visit || !visit.m) return [] as Array<{ name: string; eye: "RE" | "LE" | "BE"; frequency: string; dosage: string }>;
+		return visit.m.map((med: any) => {
 			if (typeof med === "string") {
-				const eyeMatch = med.match(/\\[(RE|LE|BE)\\]/i);
+				const eyeMatch = med.match(/\[(RE|LE|BE)\]/i);
 				const eye = eyeMatch ? eyeMatch[1].toUpperCase() : "BE";
-				const cleanName = med.replace(/\\[(RE|LE|BE)\\]/i, "").trim();
+				const cleanName = med.replace(/\[(RE|LE|BE)\]/i, "").trim();
 				return {
 					name: cleanName,
 					eye: eye as "RE" | "LE" | "BE",
@@ -447,23 +416,20 @@ export function ObservationsView({
 			}
 			const name = med.n || med.name || "Medication";
 			const eye: "RE" | "LE" | "BE" = med.e === 0 ? "RE" : med.e === 1 ? "LE" : "BE";
-			const freq = med.f || med.freq || "";
-			const dose = med.d || med.dose || "";
 			return {
 				name,
 				eye,
-				frequency: freq,
-				dosage: dose,
+				frequency: med.f || med.freq || "",
+				dosage: med.d || med.dose || "",
 			};
 		});
-	}, [inspectedVisit]);
+	};
 
-	// Visit Details: Procedures for inspected visit
-	const inspectedProcedures = useMemo(() => {
-		if (!inspectedVisit) return [];
+	const getVisitProcedures = (visit: any) => {
+		if (!visit) return [] as Array<{ type: string; name: string; eye: string; details?: string }>;
 		const procs: Array<{ type: string; name: string; eye: string; details?: string }> = [];
 
-		const pr = inspectedVisit.pr as any;
+		const pr = visit.pr as any;
 		if (pr) {
 			if (Array.isArray(pr.Las)) {
 				[0, 1].forEach((eyeIdx) => {
@@ -537,8 +503,8 @@ export function ObservationsView({
 			}
 		}
 
-		if (Array.isArray(inspectedVisit.treatments)) {
-			inspectedVisit.treatments.forEach((t: any) => {
+		if (Array.isArray(visit.treatments)) {
+			visit.treatments.forEach((t: any) => {
 				const name = t.treatment || t.name || t.procedure;
 				if (name) {
 					const eye = t.eye === 0 ? "RE" : t.eye === 1 ? "LE" : "BE";
@@ -553,26 +519,79 @@ export function ObservationsView({
 		}
 
 		return procs;
-	}, [inspectedVisit]);
+	};
 
-	// Visit Details: Other clinical data for inspected visit
-	const inspectedOtherData = useMemo(() => {
-		if (!inspectedVisit) return { hasData: false };
-		const hasConsultation = Boolean(inspectedVisit.c || inspectedVisit.t);
-		const hasFollowUp = Boolean(inspectedVisit.fup?.date || inspectedVisit.fup?.adv || inspectedVisit.fup?.loc || inspectedVisit.fup?.placename);
-		const hasOpinion = Boolean(inspectedVisit.op?.ref || inspectedVisit.op?.cl || inspectedVisit.op?.dept || inspectedVisit.op?.oc || inspectedVisit.op?.comm_desc || inspectedVisit.op?.rem);
-		const hasAdvice = Boolean(inspectedVisit.adv?.txt || inspectedVisit.adv?.lens || inspectedVisit.adv?.prim);
-		const hasVi = Boolean(inspectedVisit.vi && ((inspectedVisit.vi as any).re || (inspectedVisit.vi as any).le || (inspectedVisit.vi as any).rem));
+	const getVisitOtherItems = (visit: any) => {
+		if (!visit) return [] as Array<{ id: string; label: string; value: string }>;
+		const items: Array<{ id: string; label: string; value: string }> = [];
 
-		return {
-			hasData: hasConsultation || hasFollowUp || hasOpinion || hasAdvice || hasVi,
-			hasConsultation,
-			hasFollowUp,
-			hasOpinion,
-			hasAdvice,
-			hasVi,
-		};
-	}, [inspectedVisit]);
+		if (visit.fup && (visit.fup.date || visit.fup.adv || visit.fup.loc || visit.fup.placename || visit.fup.place)) {
+			const main = visit.fup.date ? formatVisitDate(visit.fup.date) : visit.fup.adv || "As advised";
+			const clinic = visit.fup.loc || visit.fup.placename || visit.fup.place;
+			items.push({
+				id: "fup",
+				label: "Next Follow-Up Plan",
+				value: clinic ? `${main} (${clinic})` : main,
+			});
+		}
+
+		if (visit.op && (visit.op.ref || visit.op.cl || visit.op.dept || visit.op.oc || visit.op.comm_desc || visit.op.rem)) {
+			const parts: string[] = [];
+			if (visit.op.ref) parts.push(`Ref: ${visit.op.ref}`);
+			if (visit.op.cl || visit.op.dept) parts.push(`Dept: ${visit.op.cl || visit.op.dept}`);
+			if (visit.op.oc || visit.op.comm_desc || visit.op.rem) parts.push(visit.op.oc || visit.op.comm_desc || visit.op.rem);
+			items.push({
+				id: "op",
+				label: "Opinion & Referral",
+				value: parts.join(" • "),
+			});
+		}
+
+		if (visit.adv && (visit.adv.txt || visit.adv.lens || visit.adv.prim)) {
+			const parts: string[] = [];
+			if (visit.adv.txt) parts.push(visit.adv.txt);
+			if (visit.adv.lens) parts.push(`Lens: ${Array.isArray(visit.adv.lens) ? visit.adv.lens.join(", ") : String(visit.adv.lens)}`);
+			if (visit.adv.prim) parts.push(`Primary: ${Array.isArray(visit.adv.prim) ? visit.adv.prim.join(", ") : String(visit.adv.prim)}`);
+			items.push({
+				id: "adv",
+				label: "Clinical Advice",
+				value: parts.join(" • "),
+			});
+		}
+
+		if (visit.vi && ((visit.vi as any).re || (visit.vi as any).le || (visit.vi as any).rem)) {
+			const parts: string[] = [];
+			const reVi = (visit.vi as any).re;
+			const leVi = (visit.vi as any).le;
+			if (reVi) {
+				const va = reVi.va || reVi.ucva || "—";
+				const iop = reVi.iop || reVi.t;
+				parts.push(`RE: VA ${va}${iop ? `, IOP ${iop} mmHg` : ""}`);
+			}
+			if (leVi) {
+				const va = leVi.va || leVi.ucva || "—";
+				const iop = leVi.iop || leVi.t;
+				parts.push(`LE: VA ${va}${iop ? `, IOP ${iop} mmHg` : ""}`);
+			}
+			if ((visit.vi as any).rem?.rr) {
+				parts.push((visit.vi as any).rem.rr);
+			}
+			if (parts.length > 0) {
+				items.push({
+					id: "vi",
+					label: "VA & IOP at Visit",
+					value: parts.join(" | "),
+				});
+			}
+		}
+
+		return items;
+	};
+
+	const inspectedDiagnoses = useMemo(() => getVisitDiagnoses(inspectedVisit), [inspectedVisit]);
+	const inspectedMedications = useMemo(() => getVisitMedications(inspectedVisit), [inspectedVisit]);
+	const inspectedProcedures = useMemo(() => getVisitProcedures(inspectedVisit), [inspectedVisit]);
+	const inspectedOtherItems = useMemo(() => getVisitOtherItems(inspectedVisit), [inspectedVisit]);
 
 
 	// Comprehensive longitudinal analysis by anatomical structure across all patient visits
@@ -940,14 +959,17 @@ export function ObservationsView({
 								<button
 									type="button"
 									onClick={() => {
-										setIsCompareMode((prev) => !prev);
-										setCompareVisitIndex(null);
+										const next = !isCompareMode;
+										setIsCompareMode(next);
+										setCompareVisitIndices(
+											next ? getDefaultCompareIndices(inspectorVisitIndex, visits.length) : []
+										);
 									}}
 									className={`h-7.5 px-3 text-xs font-semibold rounded-lg border transition-all flex items-center gap-1.5 shadow-2xs ${isCompareMode
 										? "bg-primary text-primary-foreground border-primary font-bold shadow-xs ring-2 ring-primary/20"
 										: "bg-card text-muted-foreground border-border/80 hover:text-foreground hover:bg-muted/50"
 										}`}
-									title={isCompareMode ? "Exit comparison mode" : "Compare this visit with Initial visit or ±3 visits"}
+									title={isCompareMode ? "Exit comparison mode" : "Compare up to 3 visits (selected with previous & next by default, or any within ±3 / Initial)"}
 								>
 									<ArrowLeftRight className="w-3.5 h-3.5" />
 									<span>Compare</span>
@@ -963,7 +985,7 @@ export function ObservationsView({
 									<button
 										onClick={() => {
 											setInspectorVisitIndex(visits.length - 1);
-											setCompareVisitIndex(null);
+											setCompareVisitIndices([]);
 											setIsCompareMode(false);
 											setTimelineScope("all");
 										}}
@@ -978,10 +1000,7 @@ export function ObservationsView({
 								{/* Unified Clinical Stepper Controller */}
 								<div className="inline-flex items-center h-7.5 rounded-lg border border-border/80 bg-card shadow-2xs overflow-hidden">
 									<button
-										onClick={() => {
-											setInspectorVisitIndex(0);
-											setCompareVisitIndex(null);
-										}}
+										onClick={() => handleSelectVisit(0)}
 										disabled={inspectorVisitIndex === 0}
 										className="h-full px-2 text-xs font-medium hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors border-r border-border/60 flex items-center gap-0.5"
 										title="Go to Initial Visit"
@@ -994,12 +1013,10 @@ export function ObservationsView({
 											if (timelineScope === "milestones") {
 												const prevMilestones = milestoneVisitIndices.filter((idx) => idx < inspectorVisitIndex);
 												if (prevMilestones.length > 0) {
-													setInspectorVisitIndex(prevMilestones[prevMilestones.length - 1]);
-													setCompareVisitIndex(null);
+													handleSelectVisit(prevMilestones[prevMilestones.length - 1]);
 												}
 											} else {
-												setInspectorVisitIndex((prev) => Math.max(0, prev - 1));
-												setCompareVisitIndex(null);
+												handleSelectVisit(Math.max(0, inspectorVisitIndex - 1));
 											}
 										}}
 										disabled={
@@ -1023,12 +1040,10 @@ export function ObservationsView({
 											if (timelineScope === "milestones") {
 												const nextMilestone = milestoneVisitIndices.find((idx) => idx > inspectorVisitIndex);
 												if (nextMilestone !== undefined) {
-													setInspectorVisitIndex(nextMilestone);
-													setCompareVisitIndex(null);
+													handleSelectVisit(nextMilestone);
 												}
 											} else {
-												setInspectorVisitIndex((prev) => Math.min(visits.length - 1, prev + 1));
-												setCompareVisitIndex(null);
+												handleSelectVisit(Math.min(visits.length - 1, inspectorVisitIndex + 1));
 											}
 										}}
 										disabled={
@@ -1042,10 +1057,7 @@ export function ObservationsView({
 										<ArrowRight className="w-3.5 h-3.5" />
 									</button>
 									<button
-										onClick={() => {
-											setInspectorVisitIndex(visits.length - 1);
-											setCompareVisitIndex(null);
-										}}
+										onClick={() => handleSelectVisit(visits.length - 1)}
 										disabled={inspectorVisitIndex === visits.length - 1}
 										className="h-full px-2 text-xs font-medium hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors border-l border-border/60 flex items-center gap-0.5"
 										title="Go to Latest Visit"
@@ -1071,7 +1083,7 @@ export function ObservationsView({
 									const isWithin3Visits = Math.abs(offset) <= 3;
 									const isAllowedInCompare = isBaseline || isWithin3Visits;
 									const isDisabledInCompare = isCompareMode && !isAllowedInCompare;
-									const isCompareTarget = isCompareMode && compareVisitIndex === vIdx;
+									const isCompareTarget = isCompareMode && validCompareIndices.includes(vIdx);
 
 									const offsetTag = isBaseline && !isSelected
 										? "Initial"
@@ -1087,18 +1099,29 @@ export function ObservationsView({
 											onClick={() => {
 												if (isCompareMode) {
 													if (isSelected) {
-														// Clicking the base visit unselects any comparison target (show single visit)
-														setCompareVisitIndex(null);
+														// Clicking the base visit unselects comparison targets (show single visit)
+														setCompareVisitIndices([]);
 													} else if (isCompareTarget) {
-														// Clicking already selected comparison target unselects it (show single visit)
-														setCompareVisitIndex(null);
+														// Clicking already selected comparison target unselects it
+														setCompareVisitIndices((prev) => prev.filter((idx) => idx !== vIdx));
 													} else if (isAllowedInCompare) {
-														// Select this visit as comparison target
-														setCompareVisitIndex(vIdx);
+														// Add this visit as comparison target (up to 2 other visits, 3 total)
+														setCompareVisitIndices((prev) => {
+															const filtered = prev.filter((idx) => idx !== inspectorVisitIndex && idx !== vIdx);
+															if (filtered.length < 2) return [...filtered, vIdx];
+															// Prefer replacing a visit on the same side (before/after) of the selected visit
+															const isBefore = vIdx < inspectorVisitIndex;
+															const sameSideIdx = filtered.findIndex((idx) =>
+																isBefore ? idx < inspectorVisitIndex : idx > inspectorVisitIndex
+															);
+															if (sameSideIdx !== -1) {
+																return filtered.map((idx, i) => (i === sameSideIdx ? vIdx : idx));
+															}
+															return [...filtered.slice(-1), vIdx];
+														});
 													}
 												} else {
-													setInspectorVisitIndex(vIdx);
-													setCompareVisitIndex(null);
+													handleSelectVisit(vIdx);
 												}
 											}}
 											className={`flex-shrink-0 w-[calc((100%-32px)/5)] min-w-[120px] px-3.5 py-2.5 rounded-xl border text-[13px] font-medium transition-all flex flex-col items-center gap-1 group ${isDisabledInCompare
@@ -1115,11 +1138,11 @@ export function ObservationsView({
 												isDisabledInCompare
 													? `Disabled in Compare Mode (Only Initial Visit and ±3 visits from Visit ${inspectorVisitIndex + 1} are selectable)`
 													: isCompareTarget
-														? `Comparing with Visit ${vIdx + 1} (Click to unselect and view single visit)`
+														? `Comparing with Visit ${vIdx + 1} (Click to unselect)`
 														: isSelected
-															? isCompareMode ? `Selected Visit (Visit ${vIdx + 1})` : `Selected Visit (Visit ${vIdx + 1})`
+															? `Selected Visit (Visit ${vIdx + 1})`
 															: isCompareMode && isAllowedInCompare
-																? `Click to compare Visit ${vIdx + 1} (${offsetTag}) with Visit ${inspectorVisitIndex + 1}`
+																? `Click to compare Visit ${vIdx + 1} (${offsetTag}) with Visit ${inspectorVisitIndex + 1} (up to 3 visits total)`
 																: `Select Visit ${vIdx + 1}`
 											}
 										>
@@ -1165,11 +1188,17 @@ export function ObservationsView({
 									</div>
 									{isComparing ? (
 										<span className="leading-snug">
-											Comparing <strong>Visit {earlierVisitIndex + 1}</strong> ({formatVisitDate(earlierVisit?.d || "")}) ➔ <strong>Visit {laterVisitIndex + 1}</strong> ({formatVisitDate(laterVisit?.d || "")})
+											Comparing{" "}
+											{comparedVisitIndices.map((idx, i) => (
+												<span key={idx}>
+													{i > 0 && " ➔ "}
+													<strong>Visit {idx + 1}</strong> ({formatVisitDate(visits[idx]?.d || "")})
+												</span>
+											))}
 										</span>
 									) : (
 										<span className="leading-snug">
-											<strong>Compare Mode Active:</strong> Showing <strong>Visit {inspectorVisitIndex + 1}</strong> ({formatVisitDate(inspectedVisit?.d || "")}). Click an enabled visit above to compare.
+											<strong>Compare Mode Active:</strong> Showing <strong>Visit {inspectorVisitIndex + 1}</strong> ({formatVisitDate(inspectedVisit?.d || "")}). Click up to 2 enabled visits above to compare.
 										</span>
 									)}
 								</div>
@@ -1177,7 +1206,7 @@ export function ObservationsView({
 									{isComparing && (
 										<button
 											type="button"
-											onClick={() => setCompareVisitIndex(null)}
+											onClick={() => setCompareVisitIndices([])}
 											className="text-xs font-semibold text-primary hover:underline px-2.5 py-1 rounded-md hover:bg-primary/10 transition-colors"
 										>
 											Clear Comparison (Single Visit)
@@ -1187,7 +1216,7 @@ export function ObservationsView({
 										type="button"
 										onClick={() => {
 											setIsCompareMode(false);
-											setCompareVisitIndex(null);
+											setCompareVisitIndices([]);
 										}}
 										className="text-xs font-semibold text-muted-foreground hover:text-foreground px-2.5 py-1 rounded-md hover:bg-muted/60 transition-colors border border-border/60"
 									>
@@ -1199,804 +1228,625 @@ export function ObservationsView({
 					</div>
 
 					{/* ========================================================================= */}
-					{/* VISIT CLINICAL DETAILS TABS (DIAGNOSIS, SYSTEMIC, RX, PROCEDURES, OTHER)  */}
+					{/* VISIT CLINICAL RECORDS (COLLAPSIBLE LIST VIEW WITH COMPARE SUPPORT)       */}
 					{/* ========================================================================= */}
-					<div className="rounded-xl border border-border bg-card shadow-xs overflow-hidden">
-						{/* Tab Switcher Header */}
-						<div className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-border flex flex-wrap items-center justify-between gap-3">
-							<div className="flex items-center gap-2.5 shrink-0">
-								<div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-									<FileText className="w-4 h-4" />
-								</div>
-								<div className="flex items-center gap-2 flex-wrap">
-									<span className="text-xs font-bold text-foreground whitespace-nowrap">
-										Visit Clinical Records
-									</span>
-									<span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-											<span className="text-xs px-2.5 py-1 rounded-full font-bold bg-primary text-primary-foreground shadow-xs">
-												Viewing Visit #{inspectorVisitIndex + 1}
-											</span>
-											<span className="text-xs px-2.5 py-1 rounded-full font-bold bg-primary/10 text-primary border border-primary/40">
-												{inspectedVisit ? formatVisitDate(inspectedVisit.d) : ""}
-											</span>
-											<span className="text-xs font-medium text-muted-foreground">
-												{inspectorVisitIndex === visits.length - 1 ? "Latest visit" : `of ${visits.length} total`}
-											</span>
-										</span>
-								</div>
-							</div>
+					{(() => {
+						const hasMeaningfulValue = (val: string) => {
+							const trimmed = (val || "").trim();
+							return Boolean(trimmed && trimmed !== "—" && trimmed !== "-" && trimmed !== "0");
+						};
 
-							{/* Tab Navigation Buttons */}
-							<div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto box-scroll pb-1 sm:pb-0">
-								<button
-									onClick={() => setVisitDetailsTab("diagnosis")}
-									className={`group flex items-center gap-1.5 px-3.5 py-1.5 h-8.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${visitDetailsTab === "diagnosis"
-										? "bg-primary text-primary-foreground shadow-xs font-bold border border-primary"
-										: "text-black dark:text-white border border-black/70 dark:border-white/60 hover:bg-primary hover:text-primary-foreground hover:border-primary hover:shadow-xs"
-										}`}
+						const renderComparisonRow = (
+							rowKey: string,
+							label: string,
+							valuesByVisit: Array<{ idx: number; value: string }>,
+							badge?: React.ReactNode
+						) => {
+							const nonEmptyValues = valuesByVisit.filter((v) => hasMeaningfulValue(v.value));
+							if (nonEmptyValues.length === 0) return null;
+
+							const hasChanged = nonEmptyValues.some(
+								(v, i) => i > 0 && v.value.trim() !== nonEmptyValues[i - 1].value.trim()
+							);
+
+							return (
+								<div
+									key={rowKey}
+									className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 py-2.5 px-3.5 rounded-xl text-xs transition-colors border bg-card hover:bg-muted/40 border-border/80 shadow-2xs"
 								>
-									<Activity className="w-3.5 h-3.5" />
-									<span className="whitespace-nowrap">Diagnosis</span>
-									{inspectedDiagnoses.totalCount > 0 && (
-										<span className={`text-[11px] px-1.5 py-0.2 rounded-full font-bold ${visitDetailsTab === "diagnosis" ? "bg-white/20 text-white" : "bg-muted text-muted-foreground border border-border/60 group-hover:bg-white/25 group-hover:border-white/40"
-											}`}>
-											{inspectedDiagnoses.totalCount}
-										</span>
-									)}
-								</button>
-
-								<button
-									onClick={() => setVisitDetailsTab("systemic")}
-									className={`group flex items-center gap-1.5 px-3.5 py-1.5 h-8.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${visitDetailsTab === "systemic"
-										? "bg-primary text-primary-foreground shadow-xs font-bold border border-primary"
-										: "text-black dark:text-white border border-black/70 dark:border-white/60 hover:bg-primary hover:text-primary-foreground hover:border-primary hover:shadow-xs"
-										}`}
-								>
-									<ShieldCheck className="w-3.5 h-3.5" />
-									<span className="whitespace-nowrap">System History</span>
-									{inspectedSystemic.active.length > 0 && (
-										<span className={`text-[11px] px-1.5 py-0.2 rounded-full font-bold ${visitDetailsTab === "systemic" ? "bg-white/20 text-white" : "bg-muted text-muted-foreground border border-border/60 group-hover:bg-white/25 group-hover:border-white/40"
-											}`}>
-											{inspectedSystemic.active.length}
-										</span>
-									)}
-								</button>
-
-								<button
-									onClick={() => setVisitDetailsTab("medications")}
-									className={`group flex items-center gap-1.5 px-3.5 py-1.5 h-8.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${visitDetailsTab === "medications"
-										? "bg-primary text-primary-foreground shadow-xs font-bold border border-primary"
-										: "text-black dark:text-white border border-black/70 dark:border-white/60 hover:bg-primary hover:text-primary-foreground hover:border-primary hover:shadow-xs"
-										}`}
-								>
-									<Pill className="w-3.5 h-3.5" />
-									<span className="whitespace-nowrap">Medications</span>
-									{inspectedMedications.length > 0 && (
-										<span className={`text-[11px] px-1.5 py-0.2 rounded-full font-bold ${visitDetailsTab === "medications" ? "bg-white/20 text-white" : "bg-muted text-muted-foreground border border-border/60 group-hover:bg-white/25 group-hover:border-white/40"
-											}`}>
-											{inspectedMedications.length}
-										</span>
-									)}
-								</button>
-
-								<button
-									onClick={() => setVisitDetailsTab("procedures")}
-									className={`group flex items-center gap-1.5 px-3.5 py-1.5 h-8.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${visitDetailsTab === "procedures"
-										? "bg-primary text-primary-foreground shadow-xs font-bold border border-primary"
-										: "text-black dark:text-white border border-black/70 dark:border-white/60 hover:bg-primary hover:text-primary-foreground hover:border-primary hover:shadow-xs"
-										}`}
-								>
-									<Zap className="w-3.5 h-3.5" />
-									<span className="whitespace-nowrap">Procedures</span>
-									{inspectedProcedures.length > 0 && (
-										<span className={`text-[11px] px-1.5 py-0.2 rounded-full font-bold ${visitDetailsTab === "procedures" ? "bg-white/20 text-white" : "bg-muted text-muted-foreground border border-border/60 group-hover:bg-white/25 group-hover:border-white/40"
-											}`}>
-											{inspectedProcedures.length}
-										</span>
-									)}
-								</button>
-
-								<button
-									onClick={() => setVisitDetailsTab("other")}
-									className={`group flex items-center gap-1.5 px-3.5 py-1.5 h-8.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${visitDetailsTab === "other"
-										? "bg-primary text-primary-foreground shadow-xs font-bold border border-primary"
-										: "text-black dark:text-white border border-black/70 dark:border-white/60 hover:bg-primary hover:text-primary-foreground hover:border-primary hover:shadow-xs"
-										}`}
-								>
-									<Layers className="w-3.5 h-3.5" />
-									<span className="whitespace-nowrap">Other Data</span>
-									{inspectedOtherData.hasData && (
-										<span className={`w-1.5 h-1.5 rounded-full shrink-0 ${visitDetailsTab === "other" ? "bg-primary-foreground" : "bg-primary group-hover:bg-white"
-											}`} />
-									)}
-								</button>
-							</div>
-						</div>
-
-						{/* Tab Content Body */}
-						<div className="p-5 sm:p-6">
-							{/* TAB 1: DIAGNOSIS */}
-							{visitDetailsTab === "diagnosis" && (() => {
-								const reStyle = getLateralityStyles("RE");
-								const leStyle = getLateralityStyles("LE");
-								const beStyle = getLateralityStyles("BE");
-
-								return (
-									<div className="space-y-4">
-										{inspectedDiagnoses.totalCount > 0 ? (
-											<div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-												{/* RE Diagnoses */}
-												<div className={`p-4 rounded-xl border shadow-xs space-y-3 ${reStyle.card}`}>
-													<div className="flex items-center justify-between">
-														<span className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${reStyle.headerText}`}>
-															<span className={`w-2 h-2 rounded-full shrink-0 ${reStyle.dot}`} />
-															Right Eye (RE)
-														</span>
-														<Badge variant="outline" className={`text-xs px-2.5 py-0.5 border font-bold ${reStyle.badge}`}>
-															{inspectedDiagnoses.re.length}
-														</Badge>
-													</div>
-													{inspectedDiagnoses.re.length > 0 ? (
-														<ul className="space-y-1.5 pl-0.5">
-															{inspectedDiagnoses.re.map((d: string, i: number) => (
-																<li key={i} className="flex items-start gap-1.5 text-xs text-foreground font-semibold">
-																	<Circle className={`w-1.5 h-1.5 shrink-0 mt-1.5 ${reStyle.bullet}`} />
-																	<span className="break-words leading-snug">{d}</span>
-																</li>
-															))}
-														</ul>
-													) : (
-														<p className="text-xs text-muted-foreground/70 italic py-1">No RE diagnosis recorded.</p>
+									<div className="flex items-center gap-2 min-w-[150px] sm:w-[170px] lg:w-[190px] 2xl:w-[210px] shrink-0 pt-0.5">
+										<span className="w-2 h-2 rounded-full shrink-0 bg-primary/70" />
+										<span className="font-semibold text-foreground break-words leading-tight">{label}</span>
+										{badge}
+									</div>
+									<div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0 justify-start">
+										{nonEmptyValues.map((v, i) => {
+											const isAnchor = v.idx === inspectorVisitIndex;
+											const isLast = i === nonEmptyValues.length - 1;
+											return (
+												<React.Fragment key={v.idx}>
+													{i > 0 && (
+														<ArrowRight className="w-3.5 h-3.5 text-muted-foreground/40 shrink-0 self-center" />
 													)}
-												</div>
-
-												{/* LE Diagnoses */}
-												<div className={`p-4 rounded-xl border shadow-xs space-y-3 ${leStyle.card}`}>
-													<div className="flex items-center justify-between">
-														<span className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${leStyle.headerText}`}>
-															<span className={`w-2 h-2 rounded-full shrink-0 ${leStyle.dot}`} />
-															Left Eye (LE)
+													<div className="flex items-baseline gap-1 text-xs min-w-0 flex-wrap">
+														<span
+															className={`text-xs font-bold uppercase tracking-wider shrink-0 ${
+																isAnchor ? "text-primary font-extrabold" : "text-muted-foreground/60"
+															}`}
+														>
+															{formatShortVisitLabel(v.idx)}:
 														</span>
-														<Badge variant="outline" className={`text-xs px-2.5 py-0.5 border font-bold ${leStyle.badge}`}>
-															{inspectedDiagnoses.le.length}
-														</Badge>
-													</div>
-													{inspectedDiagnoses.le.length > 0 ? (
-														<ul className="space-y-1.5 pl-0.5">
-															{inspectedDiagnoses.le.map((d: string, i: number) => (
-																<li key={i} className="flex items-start gap-1.5 text-xs text-foreground font-semibold">
-																	<Circle className={`w-1.5 h-1.5 shrink-0 mt-1.5 ${leStyle.bullet}`} />
-																	<span className="break-words leading-snug">{d}</span>
-																</li>
-															))}
-														</ul>
-													) : (
-														<p className="text-xs text-muted-foreground/70 italic py-1">No LE diagnosis recorded.</p>
-													)}
-												</div>
-
-												{/* BE Diagnoses */}
-												<div className={`p-4 rounded-xl border shadow-xs space-y-3 ${beStyle.card}`}>
-													<div className="flex items-center justify-between">
-														<span className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${beStyle.headerText}`}>
-															<span className={`w-2 h-2 rounded-full shrink-0 ${beStyle.dot}`} />
-															Bilateral (BE)
+														<span
+															className={`break-words leading-snug ${
+																isLast || isAnchor ? "font-semibold text-foreground" : "font-medium text-foreground/80"
+															}`}
+														>
+															{v.value}
 														</span>
-														<Badge variant="outline" className={`text-xs px-2.5 py-0.5 border font-bold ${beStyle.badge}`}>
-															{inspectedDiagnoses.be.length}
-														</Badge>
 													</div>
-													{inspectedDiagnoses.be.length > 0 ? (
-														<ul className="space-y-1.5 pl-0.5">
-															{inspectedDiagnoses.be.map((d: string, i: number) => (
-																<li key={i} className="flex items-start gap-1.5 text-xs text-foreground font-semibold">
-																	<Circle className={`w-1.5 h-1.5 shrink-0 mt-1.5 ${beStyle.bullet}`} />
-																	<span className="break-words leading-snug">{d}</span>
-																</li>
-															))}
-														</ul>
-													) : (
-														<p className="text-xs text-muted-foreground/70 italic py-1">No BE diagnosis recorded.</p>
-													)}
-												</div>
-											</div>
-										) : (
-											<div className="py-6 text-center text-xs text-muted-foreground flex flex-col items-center justify-center gap-1.5">
-												<CheckCircle className="w-5 h-5 text-muted-foreground/40" />
-												<span>No specific ocular diagnoses recorded on this visit date ({formatVisitDate(inspectedVisit?.d || "")}).</span>
-											</div>
+												</React.Fragment>
+											);
+										})}
+										{hasChanged && (
+											<span className="inline-flex items-center px-2 py-0.5 text-xs font-bold rounded uppercase tracking-wider bg-primary/10 text-primary border border-primary/30 shrink-0 self-center shadow-2xs">
+												Changed
+											</span>
 										)}
 									</div>
-								);
-							})()}
+								</div>
+							);
+						};
 
-							{/* TAB 2: SYSTEM HISTORY */}
-							{visitDetailsTab === "systemic" && (
-								<div className="space-y-3">
-									{inspectedSystemic.active.length > 0 ? (
-										<div className="space-y-2.5">
-											<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-6 gap-2.5">
-												{inspectedSystemic.active.map((cond, i) => (
-													<div
-														key={i}
-														className="p-3 rounded-xl bg-card border border-border/80 shadow-2xs space-y-1.5"
-													>
-														<div className="flex items-center justify-between gap-1">
-															<span className="text-xs font-bold text-foreground break-words leading-tight">
-																{cond.name}
-															</span>
-															<span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-primary/10 text-primary border border-primary/20 shrink-0">
-																Active
-															</span>
-														</div>
-														<div className="text-[11px] space-y-0.5 text-muted-foreground">
-															{cond.recordedDuration && (
-																<div>
-																	<span className="text-[10px] uppercase font-semibold text-muted-foreground/70">At visit: </span>
-																	<span className="font-medium text-foreground/80">{cond.recordedDuration}</span>
-																</div>
-															)}
-															<div>
-																<span className="text-[10px] uppercase font-semibold text-muted-foreground/70">Total Duration: </span>
-																<span className="font-bold text-foreground">{cond.currentDuration}</span>
-															</div>
-														</div>
-													</div>
-												))}
+						const renderCollapsibleHeader = (
+							sectionKey: string,
+							icon: React.ReactNode,
+							title: string,
+							rightMeta?: React.ReactNode
+						) => {
+							const isExpanded = expandedSections[sectionKey] ?? true;
+							return (
+								<button
+									type="button"
+									onClick={() => toggleSection(sectionKey)}
+									aria-expanded={isExpanded}
+									data-no-hover
+									className="w-full flex items-center justify-between text-left group gap-2 px-1 pb-1.5 border-b border-border/50 bg-transparent hover:bg-transparent"
+								>
+									<div className="flex items-center gap-2 min-w-0">
+										{icon}
+										<span className="text-xs font-bold text-muted-foreground uppercase tracking-wider truncate">
+											{title}
+										</span>
+									</div>
+									<div className="flex items-center gap-2 shrink-0">
+										{rightMeta}
+										<span className="text-muted-foreground group-hover:text-foreground transition-colors">
+											{isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+										</span>
+									</div>
+								</button>
+							);
+						};
+
+						// Precompute data for Diagnosis, Medications, Procedures, Other Data (for both single & compare)
+						const diagnosisRows = isComparing
+							? (["re", "le", "be"] as const)
+									.filter((lat) => {
+										if (progressionEye === "RE" && lat === "le") return false;
+										if (progressionEye === "LE" && lat === "re") return false;
+										return comparedVisitIndices.some((idx) => getVisitDiagnoses(visits[idx])[lat].length > 0);
+									})
+									.map((lat) => ({
+										lat,
+										label: lat === "re" ? "Right Eye (RE)" : lat === "le" ? "Left Eye (LE)" : "Bilateral (BE)",
+										values: comparedVisitIndices.map((idx) => {
+											const list = getVisitDiagnoses(visits[idx])[lat];
+											return { idx, value: list.length > 0 ? list.join(", ") : "—" };
+										}),
+									}))
+							: (["re", "le", "be"] as const)
+									.filter((lat) => {
+										if (progressionEye === "RE" && lat === "le") return false;
+										if (progressionEye === "LE" && lat === "re") return false;
+										return inspectedDiagnoses[lat].length > 0;
+									})
+									.map((lat) => ({
+										lat,
+										label: lat === "re" ? "Right Eye (RE)" : lat === "le" ? "Left Eye (LE)" : "Bilateral (BE)",
+										list: inspectedDiagnoses[lat],
+									}));
+
+						const comparedMedValues = isComparing
+							? comparedVisitIndices.map((idx) => {
+									const meds = getVisitMedications(visits[idx]).filter(
+										(m) => progressionEye === "BE" || m.eye === "BE" || m.eye === progressionEye
+									);
+									return {
+										idx,
+										value:
+											meds.length > 0
+												? meds.map((m) => `${m.name}${m.frequency ? ` (${m.frequency})` : ""} [${m.eye}]`).join(", ")
+												: "—",
+									};
+							  })
+							: [];
+						const hasAnyComparedMeds = comparedMedValues.some((v) => hasMeaningfulValue(v.value));
+
+						const visibleInspectedMeds = inspectedMedications.filter(
+							(m: any) => progressionEye === "BE" || m.eye === "BE" || m.eye === progressionEye
+						);
+
+						const comparedProcValues = isComparing
+							? comparedVisitIndices.map((idx) => {
+									const procs = getVisitProcedures(visits[idx]).filter(
+										(p) => progressionEye === "BE" || p.eye === "BE" || p.eye === progressionEye
+									);
+									return {
+										idx,
+										value:
+											procs.length > 0
+												? procs.map((p) => `${p.name} [${p.eye}]`).join(", ")
+												: "—",
+									};
+							  })
+							: [];
+						const hasAnyComparedProcs = comparedProcValues.some((v) => hasMeaningfulValue(v.value));
+
+						const visibleInspectedProcs = inspectedProcedures.filter(
+							(p) => progressionEye === "BE" || p.eye === "BE" || p.eye === progressionEye
+						);
+
+						const allOtherFieldIds = isComparing
+							? Array.from(
+									new Set(
+										comparedVisitIndices.flatMap((idx) =>
+											getVisitOtherItems(visits[idx]).map((item) => item.id)
+										)
+									)
+							  )
+							: [];
+
+						const comparisonHeaderLabel = comparedVisitIndices
+							.map((idx) => formatShortVisitLabel(idx))
+							.join(" ➔ ");
+
+						return (
+							<>
+								{/* Visit Clinical Records (Collapsible List Sections) */}
+								<div className="rounded-xl border border-border bg-card shadow-xs overflow-hidden">
+									<div className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-border flex flex-wrap items-center justify-between gap-3">
+										<div className="flex items-center gap-2.5 shrink-0">
+											<div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+												<FileText className="w-4 h-4" />
 											</div>
-
-											{inspectedSystemic.ruledOut.length > 0 && (
-												<div className="pt-2 border-t border-border/60">
-													<span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">
-														Ruled Out / Negative Conditions:
+											<div className="flex items-center gap-2 flex-wrap">
+												<span className="text-xs font-bold text-foreground whitespace-nowrap">
+													Visit Clinical Records
+												</span>
+												<span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+													<span className="text-xs px-2.5 py-1 rounded-full font-bold bg-primary text-primary-foreground shadow-xs">
+														{isComparing ? `Comparing ${comparedVisitIndices.length} Visits` : `Viewing Visit #${inspectorVisitIndex + 1}`}
 													</span>
-													<div className="flex flex-wrap gap-1.5">
-														{inspectedSystemic.ruledOut.map((c, i) => (
-															<Badge key={i} variant="outline" className="text-[10px] font-normal text-muted-foreground/70 bg-muted/20">
-																{c}
-															</Badge>
-														))}
-													</div>
+													<span className="text-xs px-2.5 py-1 rounded-full font-bold bg-primary/10 text-primary border border-primary/40">
+														{isComparing
+															? comparisonHeaderLabel
+															: inspectedVisit
+																? formatVisitDate(inspectedVisit.d)
+																: ""}
+													</span>
+												</span>
+											</div>
+										</div>
+									</div>
+
+									<div className="p-4 sm:p-5 space-y-5">
+										{/* 1. DIAGNOSIS */}
+										<div className="space-y-2">
+											{renderCollapsibleHeader(
+												"diagnosis",
+												<Activity className="w-3.5 h-3.5 text-primary shrink-0" />,
+												`Diagnosis${!isComparing && inspectedDiagnoses.totalCount > 0 ? ` (${inspectedDiagnoses.totalCount})` : ""}`,
+												<span className="text-xs text-muted-foreground/70 font-normal">
+													{isComparing ? comparisonHeaderLabel : `Visit ${inspectorVisitIndex + 1}`}
+												</span>
+											)}
+											{(expandedSections.diagnosis ?? true) && (
+												<div className="space-y-2">
+													{diagnosisRows.length > 0 ? (
+														isComparing
+															? diagnosisRows.map((row: any) =>
+																	renderComparisonRow(`diag-${row.lat}`, row.label, row.values)
+															  )
+															: diagnosisRows.map((row: any) => {
+																	const latKey = row.lat.toUpperCase() as "RE" | "LE" | "BE";
+																	const latStyle = getLateralityStyles(latKey);
+																	return (
+																		<div
+																			key={row.lat}
+																			className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 py-2.5 px-3.5 rounded-xl text-xs border bg-card hover:bg-muted/40 border-border/80 shadow-2xs"
+																		>
+																			<div className="flex items-center gap-2 min-w-[150px] sm:w-[170px] lg:w-[190px] 2xl:w-[210px] shrink-0 pt-0.5">
+																				<span className={`w-2 h-2 rounded-full shrink-0 ${latStyle.dot}`} />
+																				<span className="font-semibold text-foreground">{row.label}</span>
+																			</div>
+																			<div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+																				{row.list.map((d: string, i: number) => (
+																					<span
+																						key={i}
+																						className="font-semibold text-foreground break-words leading-snug"
+																					>
+																						{i > 0 && <span className="text-muted-foreground mr-1.5">•</span>}
+																						{d}
+																					</span>
+																				))}
+																			</div>
+																		</div>
+																	);
+															  })
+													) : (
+														<p className="text-xs text-muted-foreground/75 italic px-1 py-1">
+															No ocular diagnoses recorded.
+														</p>
+													)}
 												</div>
 											)}
 										</div>
-									) : (
-										<div className="py-6 text-center text-xs text-muted-foreground flex flex-col items-center justify-center gap-1.5">
-											<ShieldCheck className="w-5 h-5 text-muted-foreground/40" />
-											<span>No systemic conditions documented on this visit date ({formatVisitDate(inspectedVisit?.d || "")}).</span>
-											{patientData.p?.s?.h && (
-												<p className="text-[11px] text-muted-foreground/80 mt-1">
-													Patient baseline conditions: <strong>{patientData.p.s.h.split(";").filter(Boolean).join(", ")}</strong>
-												</p>
-											)}
-										</div>
-									)}
-								</div>
-							)}
 
-							{/* TAB 3: MEDICATIONS */}
-							{visitDetailsTab === "medications" && (
-								<div className="space-y-3">
-									{inspectedMedications.length > 0 ? (
-										<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-6 gap-2.5">
-											{inspectedMedications.map((med, i) => {
-												const lat = getLateralityStyles(med.eye);
-												return (
-													<div
-														key={i}
-														className="p-2.5 rounded-xl bg-card border border-border/80 shadow-2xs flex items-center justify-between gap-2.5"
-													>
-														<div className="flex items-center gap-2.5 min-w-0 flex-1">
-															<div className="w-6 h-6 rounded-full bg-muted text-foreground flex items-center justify-center font-bold text-xs shrink-0 border border-border/60">
-																Rx
-															</div>
-															<div className="min-w-0 flex-1">
-																<div className="text-[13px] font-bold text-foreground break-words leading-tight" title={med.name}>
-																	{med.name}
-																</div>
-																{(med.frequency || med.dosage) && (
-																	<div className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-1 flex-wrap">
+										{/* 2. MEDICATIONS */}
+										<div className="space-y-2">
+											{renderCollapsibleHeader(
+												"medications",
+												<Pill className="w-3.5 h-3.5 text-primary shrink-0" />,
+												`Medications${!isComparing && visibleInspectedMeds.length > 0 ? ` (${visibleInspectedMeds.length})` : ""}`,
+												<span className="text-xs text-muted-foreground/70 font-normal">
+													{isComparing ? comparisonHeaderLabel : `Visit ${inspectorVisitIndex + 1}`}
+												</span>
+											)}
+											{(expandedSections.medications ?? true) && (
+												<div className="space-y-2">
+													{isComparing ? (
+														hasAnyComparedMeds ? (
+															renderComparisonRow("meds-all", "Prescribed Rx", comparedMedValues)
+														) : (
+															<p className="text-xs text-muted-foreground/75 italic px-1 py-1">
+																No medications recorded in compared visits.
+															</p>
+														)
+													) : visibleInspectedMeds.length > 0 ? (
+														visibleInspectedMeds.map((med: any, i: number) => {
+															const lat = getLateralityStyles(med.eye);
+															return (
+																<div
+																	key={i}
+																	className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 py-2.5 px-3.5 rounded-xl text-xs border bg-card hover:bg-muted/40 border-border/80 shadow-2xs"
+																>
+																	<div className="flex items-center gap-2 min-w-[150px] sm:w-[170px] lg:w-[190px] 2xl:w-[210px] shrink-0">
+																		<span className={`w-2 h-2 rounded-full shrink-0 ${lat.dot}`} />
+																		<Badge variant="outline" className={`text-[10px] font-bold px-2 py-0.5 border ${lat.badge}`}>
+																			{med.eye}
+																		</Badge>
+																	</div>
+																	<div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 flex-1 min-w-0">
+																		<span className="font-semibold text-foreground break-words">{med.name}</span>
 																		{med.frequency && (
-																			<span className="font-semibold text-foreground/80">
-																				{med.frequency}
-																			</span>
+																			<span className="text-muted-foreground font-medium">• {med.frequency}</span>
 																		)}
 																		{med.dosage && (
-																			<span>• {med.dosage}</span>
+																			<span className="text-muted-foreground">• {med.dosage}</span>
 																		)}
 																	</div>
-																)}
-															</div>
-														</div>
-
-														<Badge
-															variant="outline"
-															className={`text-[10px] font-bold px-2 py-0.5 shrink-0 border ${lat.badge}`}
-														>
-															{med.eye}
-														</Badge>
-													</div>
-												);
-											})}
+																</div>
+															);
+														})
+													) : (
+														<p className="text-xs text-muted-foreground/75 italic px-1 py-1">
+															No medications prescribed on this visit.
+														</p>
+													)}
+												</div>
+											)}
 										</div>
-									) : (
-										<div className="py-6 text-center text-xs text-muted-foreground flex flex-col items-center justify-center gap-1.5">
-											<Pill className="w-5 h-5 text-muted-foreground/40" />
-											<span>No active eye drops or medications prescribed on this visit date ({formatVisitDate(inspectedVisit?.d || "")}).</span>
-										</div>
-									)}
-								</div>
-							)}
 
-							{/* TAB 4: PROCEDURES */}
-							{visitDetailsTab === "procedures" && (
-								<div className="space-y-3">
-									{inspectedProcedures.length > 0 ? (
-										<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-6 gap-2.5">
-											{inspectedProcedures.map((proc, i) => {
-												const lat = getLateralityStyles(proc.eye);
-												return (
-													<div
-														key={i}
-														className="p-3 rounded-xl bg-card border border-border/80 shadow-2xs space-y-1.5"
-													>
-														<div className="flex items-center justify-between gap-1">
-															<span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-muted text-foreground border border-border/60">
-																{proc.type}
-															</span>
-															<Badge
-																variant="outline"
-																className={`text-[10px] font-bold px-1.5 py-0.2 border ${lat.badge}`}
-															>
-																{proc.eye}
-															</Badge>
-														</div>
-														<div className="text-xs font-bold text-foreground break-words leading-tight">
-															{proc.name}
-														</div>
-														{proc.details && (
-															<p className="text-[11px] text-muted-foreground break-words leading-snug">
-																{proc.details}
+										{/* 3. PROCEDURES */}
+										<div className="space-y-2">
+											{renderCollapsibleHeader(
+												"procedures",
+												<Zap className="w-3.5 h-3.5 text-primary shrink-0" />,
+												`Procedures${!isComparing && visibleInspectedProcs.length > 0 ? ` (${visibleInspectedProcs.length})` : ""}`,
+												<span className="text-xs text-muted-foreground/70 font-normal">
+													{isComparing ? comparisonHeaderLabel : `Visit ${inspectorVisitIndex + 1}`}
+												</span>
+											)}
+											{(expandedSections.procedures ?? true) && (
+												<div className="space-y-2">
+													{isComparing ? (
+														hasAnyComparedProcs ? (
+															renderComparisonRow("procs-all", "Interventions", comparedProcValues)
+														) : (
+															<p className="text-xs text-muted-foreground/75 italic px-1 py-1">
+																No procedures recorded in compared visits.
 															</p>
-														)}
-													</div>
-												);
-											})}
+														)
+													) : visibleInspectedProcs.length > 0 ? (
+														visibleInspectedProcs.map((proc, i) => {
+															const lat = getLateralityStyles(proc.eye);
+															return (
+																<div
+																	key={i}
+																	className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 py-2.5 px-3.5 rounded-xl text-xs border bg-card hover:bg-muted/40 border-border/80 shadow-2xs"
+																>
+																	<div className="flex items-center gap-2 min-w-[150px] sm:w-[170px] lg:w-[190px] 2xl:w-[210px] shrink-0">
+																		<span className={`w-2 h-2 rounded-full shrink-0 ${lat.dot}`} />
+																		<span className="font-semibold text-foreground">{proc.type}</span>
+																		<Badge variant="outline" className={`text-[10px] font-bold px-1.5 py-0.2 border ${lat.badge}`}>
+																			{proc.eye}
+																		</Badge>
+																	</div>
+																	<div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 flex-1 min-w-0">
+																		<span className="font-semibold text-foreground break-words">{proc.name}</span>
+																		{proc.details && (
+																			<span className="text-muted-foreground">• {proc.details}</span>
+																		)}
+																	</div>
+																</div>
+															);
+														})
+													) : (
+														<p className="text-xs text-muted-foreground/75 italic px-1 py-1">
+															No procedures, surgeries, or lasers recorded on this visit.
+														</p>
+													)}
+												</div>
+											)}
 										</div>
-									) : (
-										<div className="py-6 text-center text-xs text-muted-foreground flex flex-col items-center justify-center gap-1.5">
-											<Zap className="w-5 h-5 text-muted-foreground/40" />
-											<span>No procedures, surgeries, or lasers recorded on this visit date ({formatVisitDate(inspectedVisit?.d || "")}).</span>
-										</div>
-									)}
-								</div>
-							)}
 
-							{/* TAB 5: OTHER DATA */}
-							{visitDetailsTab === "other" && (
-								<div className="space-y-3">
-									{inspectedOtherData.hasData ? (
-										<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-											{/* Consultation & Visit Type */}
-											{/* {(inspectedVisit?.c || inspectedVisit?.t) && (
-													<div className="p-3 rounded-xl bg-card border border-border/80 shadow-2xs space-y-1">
-														<span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-															<Clock className="w-3.5 h-3.5 text-primary" />
-															Consultation Details
+										{/* 4. OTHER DATA */}
+										<div className="space-y-2">
+											{renderCollapsibleHeader(
+												"other",
+												<Layers className="w-3.5 h-3.5 text-primary shrink-0" />,
+												"Other Data",
+												<span className="text-xs text-muted-foreground/70 font-normal">
+													{isComparing ? comparisonHeaderLabel : `Visit ${inspectorVisitIndex + 1}`}
+												</span>
+											)}
+											{(expandedSections.other ?? true) && (
+												<div className="space-y-2">
+													{isComparing ? (
+														allOtherFieldIds.length > 0 ? (
+															allOtherFieldIds.map((fieldId) => {
+																const firstFound = comparedVisitIndices
+																	.map((idx) => getVisitOtherItems(visits[idx]).find((it) => it.id === fieldId))
+																	.find(Boolean);
+																const label = firstFound?.label || fieldId;
+																const values = comparedVisitIndices.map((idx) => {
+																	const match = getVisitOtherItems(visits[idx]).find((it) => it.id === fieldId);
+																	return { idx, value: match?.value || "—" };
+																});
+																return renderComparisonRow(`other-${fieldId}`, label, values);
+															})
+														) : (
+															<p className="text-xs text-muted-foreground/75 italic px-1 py-1">
+																No additional clinical notes recorded in compared visits.
+															</p>
+														)
+													) : inspectedOtherItems.length > 0 ? (
+														inspectedOtherItems.map((item) => (
+															<div
+																key={item.id}
+																className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 py-2.5 px-3.5 rounded-xl text-xs border bg-card hover:bg-muted/40 border-border/80 shadow-2xs"
+															>
+																<div className="flex items-center gap-2 min-w-[150px] sm:w-[170px] lg:w-[190px] 2xl:w-[210px] shrink-0 pt-0.5">
+																	<span className="w-2 h-2 rounded-full shrink-0 bg-primary/70" />
+																	<span className="font-semibold text-foreground">{item.label}</span>
+																</div>
+																<div className="flex-1 min-w-0 font-semibold text-foreground break-words leading-snug">
+																	{item.value}
+																</div>
+															</div>
+														))
+													) : (
+														<p className="text-xs text-muted-foreground/75 italic px-1 py-1">
+															No additional clinical opinion, advice, or remarks documented on this visit.
+														</p>
+													)}
+												</div>
+											)}
+										</div>
+									</div>
+								</div>
+
+								{/* Main Bilateral Progression Board (Side-by-Side RE & LE Anterior & Posterior Segments) */}
+								<div className={`grid gap-3 sm:gap-4 ${progressionEye === "BE" ? "grid-cols-1 xl:grid-cols-2" : "grid-cols-1"}`}>
+									{(["RE", "LE"] as const)
+										.filter((eye) => (eye === "RE" ? progressionEye !== "LE" : progressionEye !== "RE"))
+										.map((eye) => {
+											const isRE = eye === "RE";
+											const comparisonShortTitle = comparedVisitIndices.map((idx) => `V${idx + 1}`).join(" ➔ ");
+											const comparisonHeaderDates = comparedVisitIndices
+												.map((idx) => `${formatShortVisitLabel(idx)} (${visits[idx] ? formatVisitDate(visits[idx].d) : ""})`)
+												.join(" ➔ ");
+											const comparisonCategoryLabel = comparedVisitIndices
+												.map((idx) => formatShortVisitLabel(idx))
+												.join(" ➔ ");
+
+											return (
+												<div key={eye} className="rounded-xl border border-border/80 bg-card overflow-hidden shadow-xs">
+													<div className="px-3.5 py-2.5 bg-muted/40 border-b border-border/70 flex items-center justify-between gap-2">
+														<div className="flex items-center gap-2 min-w-0">
+															<span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+																<Circle className={`w-2 h-2 shrink-0 ${isRE ? "fill-primary text-primary" : "fill-muted-foreground/60 text-muted-foreground/60"}`} />
+																{isRE ? "Right Eye (RE)" : "Left Eye (LE)"} — {isComparing
+																	? `${comparisonShortTitle} Comparison`
+																	: `Visit ${inspectorVisitIndex + 1} Findings`}
+															</span>
+														</div>
+														<span className={`text-xs font-bold whitespace-nowrap shrink-0 ${isComparing ? "text-muted-foreground" : "px-2.5 py-1 rounded-md bg-primary text-primary-foreground shadow-xs"}`}>
+															{isComparing
+																? comparisonHeaderDates
+																: `Visit ${inspectorVisitIndex + 1} (${inspectedVisit ? formatVisitDate(inspectedVisit.d) : ""})`}
 														</span>
-														<p className="text-xs font-bold text-foreground">
-															{inspectedVisit?.c || "Routine Consultation"}
-														</p>
-														{inspectedVisit?.t && (
-															<p className="text-[11px] text-muted-foreground">Time: {inspectedVisit.t}</p>
-														)}
 													</div>
-												)} */}
 
-											{/* Scheduled Follow-Up */}
-											{inspectedVisit?.fup && (
-												<div className="p-3 rounded-xl bg-card border border-border/80 shadow-2xs space-y-1">
-													<span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-														<Calendar className="w-3.5 h-3.5 text-primary" />
-														Next Follow-Up Plan
-													</span>
-													<p className="text-xs font-bold text-foreground">
-														{inspectedVisit.fup.date ? formatVisitDate(inspectedVisit.fup.date) : inspectedVisit.fup.adv || "As advised"}
-													</p>
-													{(inspectedVisit.fup.loc || inspectedVisit.fup.placename || inspectedVisit.fup.place) && (
-														<p className="text-[11px] text-muted-foreground">
-															Clinic: {inspectedVisit.fup.loc || inspectedVisit.fup.placename || inspectedVisit.fup.place}
-														</p>
-													)}
-												</div>
-											)}
+													<div className="p-4 sm:p-5 space-y-5">
+														{anatomicalLayers.map((cat, cIdx) => {
+															const sectionKey = `${eye}-${cat.category}`;
+															const isExpanded = expandedSections[sectionKey] ?? true;
 
-											{/* Opinions & Referrals */}
-											{inspectedVisit?.op && (
-												<div className="p-3 rounded-xl bg-card border border-border/80 shadow-2xs space-y-1">
-													<span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-														<Activity className="w-3.5 h-3.5 text-primary" />
-														Opinion & Referral
-													</span>
-													{inspectedVisit.op.ref && (
-														<p className="text-xs font-bold text-foreground">Ref: {inspectedVisit.op.ref}</p>
-													)}
-													{(inspectedVisit.op.cl || inspectedVisit.op.dept) && (
-														<p className="text-[11px] text-muted-foreground">
-															Dept: {inspectedVisit.op.cl || inspectedVisit.op.dept}
-														</p>
-													)}
-													{(inspectedVisit.op.oc || inspectedVisit.op.comm_desc || inspectedVisit.op.rem) && (
-														<p className="text-[11px] text-muted-foreground italic break-words leading-snug">
-															{inspectedVisit.op.oc || inspectedVisit.op.comm_desc || inspectedVisit.op.rem}
-														</p>
-													)}
-												</div>
-											)}
+															const visibleItems = cat.items.filter((item: any) => {
+																const struct = structuresAnalysis.dataByStructure[item.id];
+																const timeline = struct?.timeline || [];
+																if (isComparing) {
+																	return comparedVisitIndices.some((idx) => {
+																		const entry = timeline[idx];
+																		const val = (isRE ? entry?.reVal : entry?.leVal) || "";
+																		return hasMeaningfulValue(val);
+																	});
+																}
+																const inspectedEntry = timeline[inspectorVisitIndex] || timeline[timeline.length - 1];
+																const inspectedVal = (isRE ? inspectedEntry?.reVal : inspectedEntry?.leVal) || "";
+																return hasMeaningfulValue(inspectedVal);
+															});
 
-											{/* Advice & Lens Prescription */}
-											{inspectedVisit?.adv && (
-												<div className="p-3 rounded-xl bg-card border border-border/80 shadow-2xs space-y-1">
-													<span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-														<FileText className="w-3.5 h-3.5 text-primary" />
-														Clinical Advice
-													</span>
-													{inspectedVisit.adv.txt && (
-														<p className="text-xs font-semibold text-foreground break-words leading-snug">{inspectedVisit.adv.txt}</p>
-													)}
-													{inspectedVisit.adv.lens && (
-														<p className="text-[11px] text-muted-foreground break-words leading-snug">
-															Lens: {Array.isArray(inspectedVisit.adv.lens) ? inspectedVisit.adv.lens.join(", ") : String(inspectedVisit.adv.lens)}
-														</p>
-													)}
-													{inspectedVisit.adv.prim && (
-														<p className="text-[11px] text-muted-foreground break-words leading-snug">
-															Primary: {Array.isArray(inspectedVisit.adv.prim) ? inspectedVisit.adv.prim.join(", ") : String(inspectedVisit.adv.prim)}
-														</p>
-													)}
-												</div>
-											)}
-
-											{/* Visual Acuity & IOP Snapshot */}
-											{inspectedVisit?.vi && ((inspectedVisit.vi as any)?.re || (inspectedVisit.vi as any)?.le || (inspectedVisit.vi as any)?.rem) && (
-												<div className="p-3.5 rounded-xl bg-card border border-border/80 shadow-2xs space-y-2">
-													<span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-														<Eye className="w-4 h-4 text-primary" />
-														VA & IOP at Visit
-													</span>
-													<div className="text-xs space-y-1.5 text-muted-foreground">
-														{(inspectedVisit.vi as any)?.re && (
-															<div className="flex items-center gap-2">
-																<Badge variant="outline" className={`text-xs font-bold px-2 py-0.5 border ${getLateralityStyles("RE").badge}`}>
-																	RE
-																</Badge>
-																<span>
-																	VA <strong className="text-foreground">{((inspectedVisit.vi as any).re as any).va || ((inspectedVisit.vi as any).re as any).ucva || "—"}</strong>
-																	{(((inspectedVisit.vi as any).re as any).iop || ((inspectedVisit.vi as any).re as any).t) && (
-																		<span> • IOP <strong className="text-foreground">{((inspectedVisit.vi as any).re as any).iop || ((inspectedVisit.vi as any).re as any).t}</strong> mmHg</span>
+															return (
+																<div key={cIdx} className="space-y-2">
+																	{renderCollapsibleHeader(
+																		sectionKey,
+																		null,
+																		cat.category,
+																		<span className="text-xs text-muted-foreground/70 font-normal">
+																			{isComparing
+																				? comparisonCategoryLabel
+																				: `Visit ${inspectorVisitIndex + 1} Exam`}
+																		</span>
 																	)}
-																</span>
-															</div>
-														)}
-														{(inspectedVisit.vi as any)?.le && (
-															<div className="flex items-center gap-2">
-																<Badge variant="outline" className={`text-xs font-bold px-2 py-0.5 border ${getLateralityStyles("LE").badge}`}>
-																	LE
-																</Badge>
-																<span>
-																	VA <strong className="text-foreground">{((inspectedVisit.vi as any).le as any).va || ((inspectedVisit.vi as any).le as any).ucva || "—"}</strong>
-																	{(((inspectedVisit.vi as any).le as any).iop || ((inspectedVisit.vi as any).le as any).t) && (
-																		<span> • IOP <strong className="text-foreground">{((inspectedVisit.vi as any).le as any).iop || ((inspectedVisit.vi as any).le as any).t}</strong> mmHg</span>
+																	{isExpanded && (
+																		<div className="space-y-2">
+																			{visibleItems.length > 0 ? (
+																				visibleItems.map((item: any) => {
+																					const struct = structuresAnalysis.dataByStructure[item.id];
+																					const timeline = struct?.timeline || [];
+
+																					const inspectedEntry = timeline[inspectorVisitIndex] || timeline[timeline.length - 1];
+																					const inspectedVal = (isRE ? inspectedEntry?.reVal : inspectedEntry?.leVal) || "";
+																					const inspectedEval = (isRE ? inspectedEntry?.evalRe : inspectedEntry?.evalLe) || evaluateFindingSeverity(inspectedVal);
+
+																					const comparedItems = isComparing
+																						? comparedVisitIndices
+																							.map((idx) => {
+																								const entry = timeline[idx];
+																								const val = (isRE ? entry?.reVal : entry?.leVal) || "";
+																								const evalResult = (isRE ? entry?.evalRe : entry?.evalLe) || evaluateFindingSeverity(val);
+																								return { idx, val, eval: evalResult };
+																							})
+																							.filter((c) => hasMeaningfulValue(c.val))
+																						: [];
+
+																					const latestComparedEval = comparedItems[comparedItems.length - 1]?.eval ?? inspectedEval;
+																					const activeEval = isComparing
+																						? ([...comparedItems].reverse().find((c) => c.eval.severity === "pathology")?.eval
+																							?? [...comparedItems].reverse().find((c) => c.eval.severity === "watch")?.eval
+																							?? latestComparedEval)
+																						: inspectedEval;
+
+																					const hasChanged = isComparing && comparedItems.some(
+																						(c, i) => i > 0 && isMeaningfulChange(c.val, comparedItems[i - 1].val)
+																					);
+
+																					return (
+																						<div
+																							key={item.id}
+																							className={`flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 py-2.5 px-3.5 rounded-xl text-xs transition-colors border ${activeEval.severity === "pathology" || activeEval.severity === "watch"
+																								? "bg-[#dc3545]/[0.06] border-[#dc3545]/40 shadow-2xs"
+																								: "bg-card hover:bg-muted/40 border-border/80 shadow-2xs"
+																								}`}
+																						>
+																							{/* Structure Label with Severity Dot */}
+																							<div className="flex items-center gap-2 min-w-[150px] sm:w-[170px] lg:w-[190px] 2xl:w-[210px] shrink-0 pt-0.5">
+																								<span className={`w-2 h-2 rounded-full shrink-0 ${activeEval.severity === "pathology" || activeEval.severity === "watch" ? "bg-[#dc3545]" : activeEval.dotClass}`} />
+																								<span className="font-semibold text-foreground break-words leading-tight">{item.label}</span>
+																							</div>
+
+																							{/* Progression / Comparison Values */}
+																							<div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0 justify-start">
+																								{isComparing ? (
+																									<>
+																										{comparedItems.map((c, i) => {
+																											const isAnchor = c.idx === inspectorVisitIndex;
+																											const isLast = i === comparedItems.length - 1;
+																											const isAlert = c.eval.severity === "pathology" || c.eval.severity === "watch";
+
+																											return (
+																												<React.Fragment key={c.idx}>
+																													{i > 0 && (
+																														<ArrowRight className="w-3.5 h-3.5 text-muted-foreground/40 shrink-0 self-center" />
+																													)}
+																													<div className="flex items-baseline gap-1 text-xs min-w-0 flex-wrap">
+																														<span className={`text-xs font-bold uppercase tracking-wider shrink-0 ${isAnchor
+																															? "text-primary font-extrabold"
+																															: "text-muted-foreground/60"
+																															}`}>
+																															{formatShortVisitLabel(c.idx)}:
+																														</span>
+																														<span
+																															className={`break-words leading-snug ${isLast || isAnchor ? "font-semibold" : "font-medium"} ${isAlert
+																																? "text-[#dc3545]"
+																																: isLast || isAnchor
+																																	? "text-foreground"
+																																	: "text-foreground/80"
+																																}`}
+																															title={c.val}
+																														>
+																															{c.val}
+																														</span>
+																													</div>
+																												</React.Fragment>
+																											);
+																										})}
+
+																										{/* Changed Badge */}
+																										{hasChanged && (
+																											<span className="inline-flex items-center px-2 py-0.5 text-xs font-bold rounded uppercase tracking-wider bg-primary/10 text-primary border border-primary/30 shrink-0 self-center shadow-2xs">
+																												Changed
+																											</span>
+																										)}
+																									</>
+																								) : (
+																									/* Single Visit Mode (no comparison active) */
+																									<div className="flex items-baseline gap-1.5 text-xs min-w-0 flex-wrap">
+																										<span
+																											className={`font-semibold break-words leading-snug ${inspectedEval.severity === "pathology" || inspectedEval.severity === "watch"
+																												? "text-[#dc3545]"
+																												: "text-foreground"
+																												}`}
+																											title={inspectedVal}
+																										>
+																											{inspectedVal}
+																										</span>
+																									</div>
+																								)}
+																							</div>
+																						</div>
+																					);
+																				})
+																			) : (
+																				<p className="text-xs text-muted-foreground/75 italic px-1 py-1">
+																					No {cat.category.toLowerCase()} findings recorded.
+																				</p>
+																			)}
+																		</div>
 																	)}
-																</span>
-															</div>
-														)}
-														{(inspectedVisit.vi as any)?.rem?.rr && (
-															<p className="italic text-xs text-muted-foreground/80 mt-1">{(inspectedVisit.vi as any).rem.rr}</p>
-														)}
+																</div>
+															);
+														})}
 													</div>
 												</div>
-											)}
-										</div>
-									) : (
-										<div className="py-6 text-center text-xs text-muted-foreground flex flex-col items-center justify-center gap-1.5">
-											<Layers className="w-5 h-5 text-muted-foreground/40" />
-											<span>No additional clinical opinion, advice, or remarks documented on this visit date ({formatVisitDate(inspectedVisit?.d || "")}).</span>
-										</div>
-									)}
+											);
+										})}
 								</div>
-							)}
-						</div>
-					</div>
-
-					{/* Main Bilateral Progression Board (Side-by-Side RE & LE) */}
-					<div className={`grid gap-3 sm:gap-4 ${progressionEye === "BE" ? "grid-cols-1 xl:grid-cols-2" : "grid-cols-1"}`}>
-						{/* RIGHT EYE (RE) PANEL */}
-						{progressionEye !== "LE" && (
-							<div className="rounded-xl border border-border/80 bg-card overflow-hidden shadow-xs">
-								<div className="px-3.5 py-2.5 bg-muted/40 border-b border-border/70 flex items-center justify-between">
-									<div className="flex items-center gap-2">
-										<span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-											<Circle className="w-2 h-2 fill-primary text-primary" />
-											Right Eye (RE) — {isComparing
-												? `V${earlierVisitIndex + 1} ➔ V${laterVisitIndex + 1} Comparison`
-												: `Visit ${inspectorVisitIndex + 1} Findings`}
-										</span>
-									</div>
-									<span className={`text-xs font-bold whitespace-nowrap shrink-0 ${isComparing ? "text-muted-foreground" : "px-2.5 py-1 rounded-md bg-primary text-primary-foreground shadow-xs"}`}>
-										{isComparing
-											? `${earlierVisitIndex === 0 ? "Initial" : `V${earlierVisitIndex + 1}`} (${earlierVisit ? formatVisitDate(earlierVisit.d) : ""}) ➔ ${laterVisitIndex === visits.length - 1 ? "Latest" : `V${laterVisitIndex + 1}`} (${laterVisit ? formatVisitDate(laterVisit.d) : ""})`
-											: `Visit ${inspectorVisitIndex + 1} (${inspectedVisit ? formatVisitDate(inspectedVisit.d) : ""})`}
-									</span>
-								</div>
-
-								<div className="p-4 sm:p-5 space-y-5">
-									{anatomicalLayers.map((cat, cIdx) => (
-										<div key={cIdx} className="space-y-2">
-											<div className="flex items-center justify-between text-xs font-bold text-muted-foreground uppercase tracking-wider px-1 pb-1.5 border-b border-border/50">
-												<span>{cat.category}</span>
-												<span className="text-xs text-muted-foreground/70 font-normal">
-													{isComparing
-														? `${earlierVisitIndex === 0 ? "Initial" : `V${earlierVisitIndex + 1}`} ➔ ${laterVisitIndex === visits.length - 1 ? "Latest" : `V${laterVisitIndex + 1}`}`
-														: `Visit ${inspectorVisitIndex + 1} Exam`}
-												</span>
-											</div>
-											<div className="space-y-2">
-												{cat.items.map((item: any) => {
-													const struct = structuresAnalysis.dataByStructure[item.id];
-													const timeline = struct?.timeline || [];
-
-													const earlierEntry = isComparing && earlierVisitIndex !== null ? timeline[earlierVisitIndex] : null;
-													const earlierVal = earlierEntry?.reVal || "—";
-													const earlierEval = earlierEntry?.evalRe || evaluateFindingSeverity(earlierVal);
-
-													const laterEntry = isComparing && laterVisitIndex !== null ? timeline[laterVisitIndex] : (timeline[inspectorVisitIndex] || timeline[timeline.length - 1]);
-													const laterVal = laterEntry?.reVal || "—";
-													const laterEval = laterEntry?.evalRe || evaluateFindingSeverity(laterVal);
-
-													const inspectedEntry = timeline[inspectorVisitIndex] || timeline[timeline.length - 1];
-													const inspectedVal = inspectedEntry?.reVal || "—";
-													const inspectedEval = inspectedEntry?.evalRe || evaluateFindingSeverity(inspectedVal);
-
-													const activeEval = isComparing
-														? (laterEval.severity === "pathology" ? laterEval : earlierEval.severity === "pathology" ? earlierEval : laterEval)
-														: inspectedEval;
-
-													const hasChanged = isComparing && isMeaningfulChange(laterVal, earlierVal);
-
-													return (
-														<div
-															key={item.id}
-															className={`flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 py-2.5 px-3.5 rounded-xl text-xs transition-colors border ${activeEval.severity === "pathology"
-																? "bg-[#dc3545]/[0.06] border-[#dc3545]/40 shadow-2xs"
-																: activeEval.severity === "watch"
-																	? "bg-[#dc3545]/[0.06] border-[#dc3545]/40 shadow-2xs"
-																	: "bg-card hover:bg-muted/40 border-border/80 shadow-2xs"
-																}`}
-														>
-															{/* Structure Label with Severity Dot */}
-															<div className="flex items-center gap-2 min-w-[150px] sm:w-[170px] lg:w-[190px] 2xl:w-[210px] shrink-0 pt-0.5">
-																<span className={`w-2 h-2 rounded-full shrink-0 ${activeEval.severity === "pathology" || activeEval.severity === "watch" ? "bg-[#dc3545]" : activeEval.dotClass}`} />
-																<span className="font-semibold text-foreground break-words leading-tight">{item.label}</span>
-															</div>
-
-															{/* Progression / Comparison Values */}
-															<div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0 justify-start">
-																{isComparing ? (
-																	<>
-																		{/* Earlier Visit Value */}
-																		<div className="flex items-baseline gap-1 text-xs text-muted-foreground min-w-0">
-																			<span className={`text-xs font-bold uppercase tracking-wider shrink-0 ${earlierVisitIndex === inspectorVisitIndex
-																				? "text-primary font-extrabold"
-																				: "text-muted-foreground/60"
-																				}`}>
-																				{earlierVisitIndex === 0 ? "Initial:" : `V${earlierVisitIndex + 1}:`}
-																			</span>
-																			<span className="font-medium text-foreground/80 break-words leading-snug" title={earlierVal}>
-																				{earlierVal}
-																			</span>
-																		</div>
-
-																		<ArrowRight className="w-3.5 h-3.5 text-muted-foreground/40 shrink-0 self-center" />
-
-																		{/* Later Visit Value */}
-																		<div className="flex items-baseline gap-1.5 text-xs min-w-0 flex-wrap">
-																			<span className={`text-xs font-bold uppercase tracking-wider shrink-0 ${laterVisitIndex === inspectorVisitIndex
-																				? "text-primary font-extrabold"
-																				: "text-muted-foreground/60"
-																				}`}>
-																				{laterVisitIndex === visits.length - 1 ? "Latest:" : `V${laterVisitIndex + 1}:`}
-																			</span>
-																			<span
-																				className={`font-semibold break-words leading-snug ${laterEval.severity === "pathology"
-																					? "text-[#dc3545]"
-																					: laterEval.severity === "watch"
-																						? "text-[#dc3545]"
-																						: "text-foreground"
-																					}`}
-																				title={laterVal}
-																			>
-																				{laterVal}
-																			</span>
-																		</div>
-
-																		{/* Changed Badge */}
-																		{hasChanged && (
-																			<span className="inline-flex items-center px-2 py-0.5 text-xs font-bold rounded uppercase tracking-wider bg-primary/10 text-primary border border-primary/30 shrink-0 self-center shadow-2xs">
-																				Changed
-																			</span>
-																		)}
-																	</>
-																) : (
-																	/* Single Visit Mode (no comparison active) */
-																	<div className="flex items-baseline gap-1.5 text-xs min-w-0 flex-wrap">
-																		<span
-																			className={`font-semibold break-words leading-snug ${inspectedEval.severity === "pathology"
-																				? "text-[#dc3545]"
-																				: inspectedEval.severity === "watch"
-																					? "text-[#dc3545]"
-																					: "text-foreground"
-																				}`}
-																			title={inspectedVal}
-																		>
-																			{inspectedVal}
-																		</span>
-																	</div>
-																)}
-															</div>
-														</div>
-													);
-												})}
-											</div>
-										</div>
-									))}
-								</div>
-							</div>
-						)}
-
-						{/* LEFT EYE (LE) PANEL */}
-						{progressionEye !== "RE" && (
-							<div className="rounded-xl border border-border/80 bg-card overflow-hidden shadow-xs">
-								<div className="px-3.5 py-2.5 bg-muted/40 border-b border-border/70 flex items-center justify-between">
-									<div className="flex items-center gap-2">
-										<span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-											<Circle className="w-2 h-2 fill-muted-foreground/60 text-muted-foreground/60" />
-											Left Eye (LE) — {isComparing
-												? `V${earlierVisitIndex + 1} ➔ V${laterVisitIndex + 1} Comparison`
-												: `Visit ${inspectorVisitIndex + 1} Findings`}
-										</span>
-									</div>
-									<span className={`text-xs font-bold whitespace-nowrap shrink-0 ${isComparing ? "text-muted-foreground" : "px-2.5 py-1 rounded-md bg-primary text-primary-foreground shadow-xs"}`}>
-										{isComparing
-											? `${earlierVisitIndex === 0 ? "Initial" : `V${earlierVisitIndex + 1}`} (${earlierVisit ? formatVisitDate(earlierVisit.d) : ""}) ➔ ${laterVisitIndex === visits.length - 1 ? "Latest" : `V${laterVisitIndex + 1}`} (${laterVisit ? formatVisitDate(laterVisit.d) : ""})`
-											: `Visit ${inspectorVisitIndex + 1} (${inspectedVisit ? formatVisitDate(inspectedVisit.d) : ""})`}
-									</span>
-								</div>
-
-								<div className="p-4 sm:p-5 space-y-5">
-									{anatomicalLayers.map((cat, cIdx) => (
-										<div key={cIdx} className="space-y-2">
-											<div className="flex items-center justify-between text-xs font-bold text-muted-foreground uppercase tracking-wider px-1 pb-1.5 border-b border-border/50">
-												<span>{cat.category}</span>
-												<span className="text-xs text-muted-foreground/70 font-normal">
-													{isComparing
-														? `${earlierVisitIndex === 0 ? "Initial" : `V${earlierVisitIndex + 1}`} ➔ ${laterVisitIndex === visits.length - 1 ? "Latest" : `V${laterVisitIndex + 1}`}`
-														: `Visit ${inspectorVisitIndex + 1} Exam`}
-												</span>
-											</div>
-											<div className="space-y-2">
-												{cat.items.map((item: any) => {
-													const struct = structuresAnalysis.dataByStructure[item.id];
-													const timeline = struct?.timeline || [];
-
-													const earlierEntry = isComparing && earlierVisitIndex !== null ? timeline[earlierVisitIndex] : null;
-													const earlierVal = earlierEntry?.leVal || "—";
-													const earlierEval = earlierEntry?.evalLe || evaluateFindingSeverity(earlierVal);
-
-													const laterEntry = isComparing && laterVisitIndex !== null ? timeline[laterVisitIndex] : (timeline[inspectorVisitIndex] || timeline[timeline.length - 1]);
-													const laterVal = laterEntry?.leVal || "—";
-													const laterEval = laterEntry?.evalLe || evaluateFindingSeverity(laterVal);
-
-													const inspectedEntry = timeline[inspectorVisitIndex] || timeline[timeline.length - 1];
-													const inspectedVal = inspectedEntry?.leVal || "—";
-													const inspectedEval = inspectedEntry?.evalLe || evaluateFindingSeverity(inspectedVal);
-
-													const activeEval = isComparing
-														? (laterEval.severity === "pathology" ? laterEval : earlierEval.severity === "pathology" ? earlierEval : laterEval)
-														: inspectedEval;
-
-													const hasChanged = isComparing && isMeaningfulChange(laterVal, earlierVal);
-
-													return (
-														<div
-															key={item.id}
-															className={`flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 py-2.5 px-3.5 rounded-xl text-xs transition-colors border ${activeEval.severity === "pathology"
-																? "bg-[#dc3545]/[0.06] border-[#dc3545]/40 shadow-2xs"
-																: activeEval.severity === "watch"
-																	? "bg-[#dc3545]/[0.06] border-[#dc3545]/40 shadow-2xs"
-																	: "bg-card hover:bg-muted/40 border-border/80 shadow-2xs"
-																}`}
-														>
-															{/* Structure Label with Severity Dot */}
-															<div className="flex items-center gap-2 min-w-[150px] sm:w-[170px] lg:w-[190px] 2xl:w-[210px] shrink-0 pt-0.5">
-																<span className={`w-2 h-2 rounded-full shrink-0 ${activeEval.severity === "pathology" || activeEval.severity === "watch" ? "bg-[#dc3545]" : activeEval.dotClass}`} />
-																<span className="font-semibold text-foreground break-words leading-tight">{item.label}</span>
-															</div>
-
-															{/* Progression / Comparison Values */}
-															<div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0 justify-start">
-																{isComparing ? (
-																	<>
-																		{/* Earlier Visit Value */}
-																		<div className="flex items-baseline gap-1 text-xs text-muted-foreground min-w-0">
-																			<span className={`text-xs font-bold uppercase tracking-wider shrink-0 ${earlierVisitIndex === inspectorVisitIndex
-																				? "text-primary font-extrabold"
-																				: "text-muted-foreground/60"
-																				}`}>
-																				{earlierVisitIndex === 0 ? "Initial:" : `V${earlierVisitIndex + 1}:`}
-																			</span>
-																			<span className="font-medium text-foreground/80 break-words leading-snug" title={earlierVal}>
-																				{earlierVal}
-																			</span>
-																		</div>
-
-																		<ArrowRight className="w-3.5 h-3.5 text-muted-foreground/40 shrink-0 self-center" />
-
-																		{/* Later Visit Value */}
-																		<div className="flex items-baseline gap-1.5 text-xs min-w-0 flex-wrap">
-																			<span className={`text-xs font-bold uppercase tracking-wider shrink-0 ${laterVisitIndex === inspectorVisitIndex
-																				? "text-primary font-extrabold"
-																				: "text-muted-foreground/60"
-																				}`}>
-																				{laterVisitIndex === visits.length - 1 ? "Latest:" : `V${laterVisitIndex + 1}:`}
-																			</span>
-																			<span
-																				className={`font-semibold break-words leading-snug ${laterEval.severity === "pathology"
-																					? "text-[#dc3545]"
-																					: laterEval.severity === "watch"
-																						? "text-[#dc3545]"
-																						: "text-foreground"
-																					}`}
-																				title={laterVal}
-																			>
-																				{laterVal}
-																			</span>
-																		</div>
-
-																		{/* Changed Badge */}
-																		{hasChanged && (
-																			<span className="inline-flex items-center px-2 py-0.5 text-xs font-bold rounded uppercase tracking-wider bg-primary/10 text-primary border border-primary/30 shrink-0 self-center shadow-2xs">
-																				Changed
-																			</span>
-																		)}
-																	</>
-																) : (
-																	/* Single Visit Mode (no comparison active) */
-																	<div className="flex items-baseline gap-1.5 text-xs min-w-0 flex-wrap">
-																		<span
-																			className={`font-semibold break-words leading-snug ${inspectedEval.severity === "pathology"
-																				? "text-[#dc3545]"
-																				: inspectedEval.severity === "watch"
-																					? "text-[#dc3545]"
-																					: "text-foreground"
-																				}`}
-																			title={inspectedVal}
-																		>
-																			{inspectedVal}
-																		</span>
-																	</div>
-																)}
-															</div>
-														</div>
-													);
-												})}
-											</div>
-										</div>
-									))}
-								</div>
-							</div>
-						)}
-					</div>
+							</>
+						);
+					})()}
 
 
 				</div>

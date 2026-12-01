@@ -390,6 +390,7 @@ export default function PatientDetailPage() {
 				{/* LEFT SIDEBAR: Redesigned Patient Context Accordion */}
 				<PatientContextSidebar
 					clinicalSummary={clinicalSummary}
+					diseases={computedData.diseases}
 					sidebarWidth={sidebarWidth}
 					setSidebarWidth={setSidebarWidth}
 					mobileOpen={mobileSidebarOpen}

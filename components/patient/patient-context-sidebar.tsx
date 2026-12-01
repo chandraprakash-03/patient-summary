@@ -9,11 +9,13 @@ import {
 	PanelLeftOpen,
 	Stethoscope,
 	FileText,
+	ShieldCheck,
 } from "lucide-react";
-import { PatientClinicalSummary } from "@/types/patient";
+import { Disease, PatientClinicalSummary } from "@/types/patient";
 
 interface PatientContextSidebarProps {
 	clinicalSummary: PatientClinicalSummary | null;
+	diseases?: Disease[];
 	sidebarWidth: number;
 	setSidebarWidth: (width: number) => void;
 	mobileOpen: boolean;
@@ -35,6 +37,7 @@ interface ParsedEyeSection {
 
 export function PatientContextSidebar({
 	clinicalSummary,
+	diseases = [],
 	sidebarWidth,
 	setSidebarWidth,
 	mobileOpen,
@@ -51,6 +54,7 @@ export function PatientContextSidebar({
 		re: true,
 		le: true,
 		note: true,
+		systemic: true,
 	});
 
 	const toggleSection = (key: string) => {
@@ -133,7 +137,7 @@ export function PatientContextSidebar({
 	}, [clinicalSummary?.leSummary]);
 
 	const hasAnyData = Boolean(
-		beData || reData || leData || clinicalSummary?.clinicalNote
+		beData || reData || leData || clinicalSummary?.clinicalNote || diseases.length > 0
 	);
 
 	// Collapsed sidebar rail view (Desktop)
@@ -293,6 +297,62 @@ export function PatientContextSidebar({
 								{expandedSections.note && (
 									<div className="pt-2 text-[13px] leading-relaxed font-medium text-slate-800 dark:text-slate-100">
 										{clinicalSummary.clinicalNote}
+									</div>
+								)}
+							</div>
+						)}
+
+						{/* 5. SYSTEMIC HISTORY TABLE */}
+						{diseases.length > 0 && (
+							<div className="py-4">
+								<button
+									onClick={() => toggleSection("systemic")}
+									aria-expanded={expandedSections.systemic}
+									data-no-hover
+									className="w-full flex items-center justify-between text-left group bg-transparent hover:bg-transparent"
+								>
+									<div className="flex items-center gap-2">
+										<ShieldCheck className="w-3.5 h-3.5 text-[#1176bc]" />
+										<span className="text-[12px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
+											SYSTEMIC HISTORY
+										</span>
+									</div>
+									<div className="text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-colors">
+										{expandedSections.systemic ? (
+											<ChevronUp className="w-4 h-4" />
+										) : (
+											<ChevronDown className="w-4 h-4" />
+										)}
+									</div>
+								</button>
+								{expandedSections.systemic && (
+									<div className="pt-2.5">
+										<div className="rounded-lg border border-[#e2edf5] dark:border-slate-800 overflow-hidden">
+											<table className="w-full border-collapse text-xs">
+												<thead>
+													<tr className="bg-slate-50/90 dark:bg-slate-900/60 border-b border-[#e2edf5] dark:border-slate-800">
+														<th className="text-left font-bold px-3 py-2 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+															Condition
+														</th>
+														<th className="text-left font-bold px-3 py-2 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+															Duration
+														</th>
+													</tr>
+												</thead>
+												<tbody className="divide-y divide-[#e2edf5] dark:divide-slate-800/80">
+													{diseases.map((disease, index) => (
+														<tr key={index} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+															<td className="px-3 py-2 font-semibold text-slate-800 dark:text-slate-100">
+																{disease.name}
+															</td>
+															<td className="px-3 py-2 font-medium text-slate-600 dark:text-slate-300">
+																{disease.date || "—"}
+															</td>
+														</tr>
+													))}
+												</tbody>
+											</table>
+										</div>
 									</div>
 								)}
 							</div>

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
 	Line,
 	XAxis,
@@ -10,6 +10,7 @@ import {
 	Tooltip,
 	ResponsiveContainer,
 	ReferenceLine,
+	ReferenceDot,
 	LineChart as RechartsLineChart,
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,7 +25,6 @@ import {
 	Droplets,
 	ScanLine,
 	Calendar,
-	CheckCircle2,
 	AlertCircle,
 } from "lucide-react";
 import { convertNumericToSnellen } from "@/lib/utils/vision-utils";
@@ -82,6 +82,13 @@ export function LineChart({
 	const leSource = rawLEData || fallbackData || { procedures: [], visualAcuityData: [], iopData: [], cmtData: [] };
 	const beSource = rawBEData || { procedures: [], visualAcuityData: [], iopData: [], cmtData: [] };
 
+	const [hoveredProcedure, setHoveredProcedure] = useState<{
+		proc: ProcedureData & { eyeTag: "RE" | "LE" | "BE"; position: number; offsetIndex: number };
+		x: number;
+		y: number;
+	} | null>(null);
+	const [hoveredChartDate, setHoveredChartDate] = useState<string | null>(null);
+
 	// Chronologically sorted distinct date list across all eyes & modalities
 	const chartDateStrings = useMemo(() => {
 		return Array.from(
@@ -119,6 +126,53 @@ export function LineChart({
 		if (selectedEye === "LE") return combinedProcedures.filter((p) => p.eyeTag === "LE" || p.eyeTag === "BE");
 		return combinedProcedures;
 	}, [combinedProcedures, selectedEye]);
+
+	// Position procedure icons along the horizontal timeline with overlap offsetting
+	const positionedProcedures = useMemo(() => {
+		if (!activeProcedures.length || !chartDateStrings.length) return [];
+
+		const n = chartDateStrings.length;
+		const chartTimes = chartDateStrings.map((d) => new Date(d).getTime());
+
+		const getProcedurePosition = (dateStr: string): number => {
+			if (n === 1) return 50;
+			const exactIdx = chartDateStrings.indexOf(dateStr);
+			if (exactIdx !== -1) {
+				return (exactIdx / (n - 1)) * 100;
+			}
+			const t = new Date(dateStr).getTime();
+			if (t <= chartTimes[0]) return 0;
+			if (t >= chartTimes[n - 1]) return 100;
+			for (let i = 0; i < n - 1; i++) {
+				if (t >= chartTimes[i] && t <= chartTimes[i + 1]) {
+					const frac = (t - chartTimes[i]) / (chartTimes[i + 1] - chartTimes[i]);
+					return ((i + frac) / (n - 1)) * 100;
+				}
+			}
+			return 100;
+		};
+
+		const procs = activeProcedures
+			.map((proc) => ({
+				...proc,
+				position: getProcedurePosition(proc.date),
+				offsetIndex: 0,
+			}))
+			.sort((a, b) => a.position - b.position);
+
+		const OVERLAP_THRESHOLD = 3;
+		for (let i = 0; i < procs.length; i++) {
+			let maxOffsetInRange = 0;
+			for (let j = 0; j < i; j++) {
+				if (Math.abs(procs[i].position - procs[j].position) < OVERLAP_THRESHOLD) {
+					maxOffsetInRange = Math.max(maxOffsetInRange, procs[j].offsetIndex + 1);
+				}
+			}
+			procs[i].offsetIndex = maxOffsetInRange;
+		}
+
+		return procs;
+	}, [activeProcedures, chartDateStrings]);
 
 	// Unified dataset containing all tracks to synchronize crosshairs and tooltips
 	const unifiedData = useMemo(() => {
@@ -200,6 +254,128 @@ export function LineChart({
 		return false;
 	};
 
+	// Reusable metric block renderer for both chart tooltips and procedure hover tooltips
+	const renderMetricBlock = (item: (typeof unifiedData)[number], metric: "VA" | "IOP" | "CMT") => {
+		if (metric === "VA") {
+			return (
+				<div className="p-1.5 rounded-md bg-muted/30 border border-border/40 space-y-0.5">
+					<div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
+						<span className="flex items-center gap-1">
+							<Eye className="w-3 h-3 text-primary" /> Visual Acuity (BCVA)
+						</span>
+					</div>
+					<div className="flex items-center justify-between text-[11px] font-mono">
+						{(selectedEye === "BE" || selectedEye === "RE") && (
+							<div className="flex items-center gap-1 text-sky-700 dark:text-sky-400 font-bold">
+								<span>RE:</span>
+								<span>{item.reVALabel || (item.reVA != null ? convertNumericToSnellen(item.reVA) : "—")}</span>
+								{item.reVASph && <span className="text-[9px] font-normal text-muted-foreground">({item.reVASph})</span>}
+							</div>
+						)}
+						{selectedEye === "BE" && <span className="text-muted-foreground/30">|</span>}
+						{(selectedEye === "BE" || selectedEye === "LE") && (
+							<div className="flex items-center gap-1 text-purple-700 dark:text-purple-400 font-bold">
+								<span>LE:</span>
+								<span>{item.leVALabel || (item.leValue != null ? convertNumericToSnellen(item.leValue) : "—")}</span>
+								{item.leVASph && <span className="text-[9px] font-normal text-muted-foreground">({item.leVASph})</span>}
+							</div>
+						)}
+					</div>
+				</div>
+			);
+		}
+
+		if (metric === "IOP") {
+			return (
+				<div className="p-1.5 rounded-md bg-muted/30 border border-border/40 space-y-0.5">
+					<div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
+						<span className="flex items-center gap-1">
+							<Droplets className="w-3 h-3 text-primary" /> IOP
+						</span>
+						<span className="text-[9px] text-muted-foreground font-medium">Safe: 10–21 mmHg</span>
+					</div>
+					<div className="flex items-center justify-between text-[11px] font-mono">
+						{(selectedEye === "BE" || selectedEye === "RE") && (
+							<div
+								className={`flex items-center gap-1 font-bold ${
+									item.reIOP && item.reIOP > 21
+										? "text-[#b45a62] dark:text-rose-400"
+										: "text-sky-700 dark:text-sky-400"
+								}`}
+							>
+								<span>RE:</span>
+								<span>{item.reIOP != null ? `${item.reIOP} mmHg` : "—"}</span>
+								{item.reIOP && item.reIOP > 21 && (
+									<AlertCircle className="w-2.5 h-2.5 text-[#b45a62] dark:text-rose-400 ml-0.5" />
+								)}
+							</div>
+						)}
+						{selectedEye === "BE" && <span className="text-muted-foreground/30">|</span>}
+						{(selectedEye === "BE" || selectedEye === "LE") && (
+							<div
+								className={`flex items-center gap-1 font-bold ${
+									item.leIOP && item.leIOP > 21
+										? "text-[#b45a62] dark:text-rose-400"
+										: "text-purple-700 dark:text-purple-400"
+								}`}
+							>
+								<span>LE:</span>
+								<span>{item.leIOP != null ? `${item.leIOP} mmHg` : "—"}</span>
+								{item.leIOP && item.leIOP > 21 && (
+									<AlertCircle className="w-2.5 h-2.5 text-[#b45a62] dark:text-rose-400 ml-0.5" />
+								)}
+							</div>
+						)}
+					</div>
+				</div>
+			);
+		}
+
+		return (
+			<div className="p-1.5 rounded-md bg-muted/30 border border-border/40 space-y-0.5">
+				<div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
+					<span className="flex items-center gap-1">
+						<ScanLine className="w-3 h-3 text-primary" /> Macular Thickness (CMT)
+					</span>
+					<span className="text-[9px] text-muted-foreground font-medium">Normal: ≤ 280 µm</span>
+				</div>
+				<div className="flex items-center justify-between text-[11px] font-mono">
+					{(selectedEye === "BE" || selectedEye === "RE") && (
+						<div
+							className={`flex items-center gap-1 font-bold ${
+								item.reCMT && item.reCMT > 280
+									? "text-primary dark:text-[#2990d8]"
+									: "text-sky-700 dark:text-sky-400"
+							}`}
+						>
+							<span>RE:</span>
+							<span>{item.reCMT != null ? `${item.reCMT} µm` : "—"}</span>
+							{item.reCMT && item.reCMT > 280 && (
+								<span className="text-[9px] font-medium text-[#b45a62] dark:text-rose-400 ml-0.5">(Edema)</span>
+							)}
+						</div>
+					)}
+					{selectedEye === "BE" && <span className="text-muted-foreground/30">|</span>}
+					{(selectedEye === "BE" || selectedEye === "LE") && (
+						<div
+							className={`flex items-center gap-1 font-bold ${
+								item.leCMT && item.leCMT > 280
+									? "text-primary dark:text-[#2990d8]"
+									: "text-purple-700 dark:text-purple-400"
+							}`}
+						>
+							<span>LE:</span>
+							<span>{item.leCMT != null ? `${item.leCMT} µm` : "—"}</span>
+							{item.leCMT && item.leCMT > 280 && (
+								<span className="text-[9px] font-medium text-[#b45a62] dark:text-rose-400 ml-0.5">(Edema)</span>
+							)}
+						</div>
+					)}
+				</div>
+			</div>
+		);
+	};
+
 	// Unified clinical tooltip
 	const UnifiedTrendTooltip = ({
 		active,
@@ -229,155 +405,42 @@ export function LineChart({
 					</span>
 				</div>
 
-				{/* Interventions / Procedures on this date */}
-				{item.procedures && item.procedures.length > 0 && (
-					<div className="mb-2 p-1.5 rounded-lg bg-primary/10 border border-primary/20 space-y-1">
-						<div className="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center gap-1">
-							<Syringe className="w-3 h-3 text-primary" />
-							<span>Interventions Performed:</span>
-						</div>
-						{item.procedures.map((p, pIdx) => (
-							<div key={pIdx} className="flex items-center justify-between text-[11px] gap-2">
-								<span className="font-medium text-foreground break-words">{p.name}</span>
-								<span
-									className={`px-1.5 py-0.2 rounded text-[9px] font-bold shrink-0 ${
-										p.eyeTag === "RE"
-											? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"
-											: p.eyeTag === "LE"
-											? "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300"
-											: "bg-muted text-foreground"
-									}`}
-								>
-									{p.eyeTag}
-								</span>
-							</div>
-						))}
-					</div>
-				)}
-
-				{/* Metrics Grid */}
+				{/* Metric Value (only the hovered chart's metric) */}
 				<div className="space-y-1.5">
-					{/* Show only the metric belonging to the chart being hovered. */}
-					{metric === "VA" && (
-						<div className="p-1.5 rounded-md bg-muted/30 border border-border/40 space-y-0.5">
-							<div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
-								<span className="flex items-center gap-1">
-									<Eye className="w-3 h-3 text-primary" /> Visual Acuity (BCVA)
-								</span>
-							</div>
-							<div className="flex items-center justify-between text-[11px] font-mono">
-								{(selectedEye === "BE" || selectedEye === "RE") && (
-									<div className="flex items-center gap-1 text-sky-700 dark:text-sky-400 font-bold">
-										<span>RE:</span>
-										<span>{item.reVALabel || (item.reVA != null ? convertNumericToSnellen(item.reVA) : "—")}</span>
-										{item.reVASph && <span className="text-[9px] font-normal text-muted-foreground">({item.reVASph})</span>}
-									</div>
-								)}
-								{selectedEye === "BE" && <span className="text-muted-foreground/30">|</span>}
-								{(selectedEye === "BE" || selectedEye === "LE") && (
-									<div className="flex items-center gap-1 text-purple-700 dark:text-purple-400 font-bold">
-										<span>LE:</span>
-										<span>{item.leVALabel || (item.leValue != null ? convertNumericToSnellen(item.leValue) : "—")}</span>
-										{item.leVASph && <span className="text-[9px] font-normal text-muted-foreground">({item.leVASph})</span>}
-									</div>
-								)}
-							</div>
-						</div>
-					)}
-
-					{/* IOP */}
-					{metric === "IOP" && (
-						<div className="p-1.5 rounded-md bg-muted/30 border border-border/40 space-y-0.5">
-							<div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
-								<span className="flex items-center gap-1">
-									<Droplets className="w-3 h-3 text-primary" /> IOP (mmHg)
-								</span>
-								<span className="text-[9px] text-amber-600 dark:text-amber-400 font-medium">Safe: 10–21 mmHg</span>
-							</div>
-							<div className="flex items-center justify-between text-[11px] font-mono">
-								{(selectedEye === "BE" || selectedEye === "RE") && (
-									<div
-										className={`flex items-center gap-1 font-bold ${
-											item.reIOP && item.reIOP > 21
-												? "text-amber-600 dark:text-amber-400"
-												: "text-sky-700 dark:text-sky-400"
-										}`}
-									>
-										<span>RE:</span>
-										<span>{item.reIOP != null ? `${item.reIOP} mmHg` : "—"}</span>
-										{item.reIOP && item.reIOP > 21 && (
-											<AlertCircle className="w-2.5 h-2.5 text-amber-500 ml-0.5" />
-										)}
-									</div>
-								)}
-								{selectedEye === "BE" && <span className="text-muted-foreground/30">|</span>}
-								{(selectedEye === "BE" || selectedEye === "LE") && (
-									<div
-										className={`flex items-center gap-1 font-bold ${
-											item.leIOP && item.leIOP > 21
-												? "text-amber-600 dark:text-amber-400"
-												: "text-purple-700 dark:text-purple-400"
-										}`}
-									>
-										<span>LE:</span>
-										<span>{item.leIOP != null ? `${item.leIOP} mmHg` : "—"}</span>
-										{item.leIOP && item.leIOP > 21 && (
-											<AlertCircle className="w-2.5 h-2.5 text-amber-500 ml-0.5" />
-										)}
-									</div>
-								)}
-							</div>
-						</div>
-					)}
-
-					{/* CMT */}
-					{metric === "CMT" && (
-						<div className="p-1.5 rounded-md bg-muted/30 border border-border/40 space-y-0.5">
-							<div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold">
-								<span className="flex items-center gap-1">
-									<ScanLine className="w-3 h-3 text-primary" /> Macular Thickness (CMT)
-								</span>
-								<span className="text-[9px] text-muted-foreground font-medium">Normal: ≤ 280 µm</span>
-							</div>
-							<div className="flex items-center justify-between text-[11px] font-mono">
-								{(selectedEye === "BE" || selectedEye === "RE") && (
-									<div
-										className={`flex items-center gap-1 font-bold ${
-											item.reCMT && item.reCMT > 280
-												? "text-primary dark:text-[#2990d8]"
-												: "text-sky-700 dark:text-sky-400"
-										}`}
-									>
-										<span>RE:</span>
-										<span>{item.reCMT != null ? `${item.reCMT} µm` : "—"}</span>
-										{item.reCMT && item.reCMT > 280 && (
-											<span className="text-[9px] font-medium text-amber-600 ml-0.5">(Edema)</span>
-										)}
-									</div>
-								)}
-								{selectedEye === "BE" && <span className="text-muted-foreground/30">|</span>}
-								{(selectedEye === "BE" || selectedEye === "LE") && (
-									<div
-										className={`flex items-center gap-1 font-bold ${
-											item.leCMT && item.leCMT > 280
-												? "text-primary dark:text-[#2990d8]"
-												: "text-purple-700 dark:text-purple-400"
-										}`}
-									>
-										<span>LE:</span>
-										<span>{item.leCMT != null ? `${item.leCMT} µm` : "—"}</span>
-										{item.leCMT && item.leCMT > 280 && (
-											<span className="text-[9px] font-medium text-amber-600 ml-0.5">(Edema)</span>
-										)}
-									</div>
-								)}
-							</div>
-						</div>
-					)}
+					{renderMetricBlock(item, metric)}
 				</div>
 			</div>
 		);
 	};
+
+	const handleProcedureMouseEnter = (
+		e: React.MouseEvent<HTMLDivElement>,
+		proc: (typeof positionedProcedures)[number]
+	) => {
+		const target = e.currentTarget;
+		const rect = target.getBoundingClientRect();
+		const containerRect = target.closest(".procedures-overlay")?.getBoundingClientRect();
+		if (!containerRect) return;
+
+		setHoveredProcedure({
+			proc,
+			x: rect.left - containerRect.left + rect.width / 2,
+			y: rect.top - containerRect.top,
+		});
+	};
+
+	const hoveredVisitItem = hoveredProcedure
+		? unifiedData.find((d) => d.date === hoveredProcedure.proc.date) || null
+		: null;
+
+	const hoveredChartProcs = useMemo(() => {
+		if (hoveredProcedure || !hoveredChartDate || !showProcedures) return [];
+		return positionedProcedures.filter((p) => p.date === hoveredChartDate);
+	}, [hoveredProcedure, hoveredChartDate, showProcedures, positionedProcedures]);
+
+	const hoveredChartVisitItem = hoveredChartProcs.length > 0
+		? unifiedData.find((d) => d.date === hoveredChartDate) || null
+		: null;
 
 	if (!unifiedData.length) {
 		return (
@@ -387,387 +450,335 @@ export function LineChart({
 		);
 	}
 
+	const chartTracks: Array<{
+		id: "VA" | "IOP" | "CMT";
+		label: string;
+		visible: boolean;
+		reKey: "reVA" | "reIOP" | "reCMT";
+		leKey: "leValue" | "leIOP" | "leCMT";
+		domain: [number, number];
+		ticks?: number[];
+		tickFormatter: (v: number) => string;
+	}> = [
+		{
+			id: "VA",
+			label: "BCVA",
+			visible: showVA,
+			reKey: "reVA",
+			leKey: "leValue",
+			domain: [vaMin, vaMax],
+			ticks: vaTicks,
+			tickFormatter: formatVATick,
+		},
+		{
+			id: "IOP",
+			label: "IOP",
+			visible: showIOP,
+			reKey: "reIOP",
+			leKey: "leIOP",
+			domain: [iopMin, iopMax],
+			tickFormatter: (v) => `${v}`,
+		},
+		{
+			id: "CMT",
+			label: "CMT",
+			visible: showCMT,
+			reKey: "reCMT",
+			leKey: "leCMT",
+			domain: [cmtMin, cmtMax],
+			tickFormatter: (v) => `${v}`,
+		},
+	];
+
+	const visibleTracks = chartTracks.filter((t) => t.visible);
+
 	const content = (
-		<div className="space-y-3.5 select-none">
-			{/* Interventions & Procedures Timeline Ribbon */}
-			{showProcedures && activeProcedures.length > 0 && (
-				<div className="p-2.5 rounded-lg bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80 space-y-1.5 shadow-2xs">
-					<div className="flex items-center justify-between">
-						<div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-							<Syringe className="w-3.5 h-3.5 text-primary" />
-							<span>Interventions & Procedures Timeline ({activeProcedures.length})</span>
-						</div>
-						<span className="text-[10px] text-muted-foreground font-medium hidden sm:inline">
-							Hover any curve or date to view synchronized metrics
+		<div className="select-none rounded-xl border border-border/80 bg-card shadow-xs overflow-visible">
+			{/* Unified Section Header */}
+			<div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-slate-50/80 dark:bg-slate-900/60 border-b border-border/70 text-xs rounded-t-xl">
+				<div className="flex items-center gap-2">
+					<Activity className="w-3.5 h-3.5 text-primary" />
+					<span className="font-bold text-foreground">Visual Acuity, IOP, and CMT Trends</span>
+				</div>
+				<div className="flex items-center gap-3 text-[11px]">
+					{(selectedEye === "BE" || selectedEye === "RE") && (
+						<span className="flex items-center gap-1.5 text-foreground font-semibold">
+							<span className="w-3 h-0.5 bg-sky-600 rounded-full inline-block" /> RE (Right Eye)
 						</span>
-					</div>
-					<div className="flex items-center gap-1.5 overflow-x-auto box-scroll pb-1">
-						{activeProcedures.map((proc, idx) => {
+					)}
+					{(selectedEye === "BE" || selectedEye === "LE") && (
+						<span className="flex items-center gap-1.5 text-foreground font-semibold">
+							<span className="w-3 h-0.5 bg-purple-600 border-b border-dashed rounded-full inline-block" /> LE (Left Eye)
+						</span>
+					)}
+				</div>
+			</div>
+
+			{/* Unified Plot Area with Procedure Icons Overlay */}
+			<div className="relative px-2 pt-3 pb-2 overflow-visible">
+				{/* Procedures Icon Overlay above the timeline */}
+				{showProcedures && positionedProcedures.length > 0 && (
+					<div
+						className="procedures-overlay relative h-[28px] z-50 mb-1"
+						style={{
+							marginLeft: `${BASE_MARGIN.left + YAXIS_WIDTH}px`,
+							marginRight: `${BASE_MARGIN.right}px`,
+						}}
+					>
+						{positionedProcedures.map((procedure, idx) => {
 							const Icon =
-								proc.type === "injection"
+								procedure.type === "injection"
 									? Syringe
-									: proc.type === "laser"
+									: procedure.type === "laser"
 									? Zap
-									: proc.type === "surgery"
+									: procedure.type === "surgery"
 									? Scissors
 									: Activity;
 							return (
 								<div
-									key={idx}
-									className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-card border border-border/70 text-xs shadow-2xs whitespace-nowrap shrink-0 hover:border-primary/50 transition-colors"
+									key={`${procedure.date}-${procedure.name}-${idx}`}
+									className="absolute top-0.5 cursor-pointer transition-transform hover:scale-125 p-1 rounded-full hover:bg-muted/70"
+									style={{
+										left: `calc(${procedure.position}% + ${procedure.offsetIndex * 18}px)`,
+										transform: "translateX(-50%)",
+									}}
+									onMouseEnter={(e) => handleProcedureMouseEnter(e, procedure)}
+									onMouseLeave={() => setHoveredProcedure(null)}
+								>
+									<Icon
+										className="w-4 h-4"
+										style={{ color: procedure.color || "#0284c7" }}
+									/>
+								</div>
+							);
+						})}
+
+						{/* Procedure Hover Tooltip (shown on icon hover OR when hovering a chart date with procedures) */}
+						{(hoveredProcedure || hoveredChartProcs.length > 0) && (() => {
+							const activeProcs = hoveredProcedure ? [hoveredProcedure.proc] : hoveredChartProcs;
+							const firstProc = activeProcs[0];
+							const activeVisit = hoveredProcedure ? hoveredVisitItem : hoveredChartVisitItem;
+							const pos = firstProc.position;
+							const transformStyle =
+								pos > 65
+									? pos > 85
+										? "translateX(calc(-100% - 12px)) translateY(-2px)"
+										: "translateX(14px) translateY(-2px)"
+									: pos < 18
+									? "translateX(14px) translateY(-2px)"
+									: "translateX(calc(-100% - 14px)) translateY(-2px)";
+
+							return (
+								<div
+									className="absolute pointer-events-none z-50 animate-in fade-in-0 zoom-in-95 duration-150"
+									style={{
+										left: hoveredProcedure ? `${hoveredProcedure.x}px` : `${pos}%`,
+										top: hoveredProcedure ? `${hoveredProcedure.y}px` : "0px",
+										transform: transformStyle,
+									}}
 								>
 									<div
-										className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
-										style={{ backgroundColor: `${proc.color || "#0284c7"}18`, color: proc.color || "#0284c7" }}
+										className="bg-popover/98 backdrop-blur-md border border-border/80 rounded-xl shadow-xl p-2.5 text-xs min-w-[200px] max-w-[300px] space-y-1.5"
+										style={{
+											borderLeft: `4px solid ${firstProc.color || "#0284c7"}`,
+										}}
 									>
-										<Icon className="w-2.5 h-2.5" />
+										<div className="text-[10px] text-muted-foreground flex items-center justify-between gap-2 border-b border-border/50 pb-1">
+											<span className="flex items-center gap-1">
+												<Calendar className="w-3 h-3 text-primary shrink-0" />
+												<span>{formatDateSafe(firstProc.date, "dd MMM yyyy")}</span>
+											</span>
+											{activeVisit && (
+												<span className="bg-muted/60 px-1.5 py-0.2 rounded font-semibold">
+													Visit #{activeVisit.visitIndex}
+												</span>
+											)}
+										</div>
+										<div className="space-y-1">
+											{activeProcs.map((proc, pIdx) => (
+												<div key={pIdx} className="flex items-start justify-between gap-2">
+													<span className="font-bold text-foreground text-xs break-words">
+														{proc.name}
+													</span>
+													<span
+														className={`px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${
+															proc.eyeTag === "RE"
+																? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"
+																: proc.eyeTag === "LE"
+																? "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300"
+																: "bg-muted text-foreground"
+														}`}
+													>
+														{proc.eyeTag}
+													</span>
+												</div>
+											))}
+										</div>
 									</div>
-									<span className="font-semibold text-foreground text-[11px]">{proc.name}</span>
-									<span
-										className={`px-1 py-0.2 rounded text-[9px] font-bold ${
-											proc.eyeTag === "RE"
-												? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"
-												: proc.eyeTag === "LE"
-												? "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300"
-												: "bg-muted text-foreground"
-										}`}
-									>
-										{proc.eyeTag}
-									</span>
-									<span className="text-[10px] text-muted-foreground font-mono">
-										{formatDateSafe(proc.date, "dd MMM yy")}
-									</span>
+								</div>
+							);
+						})()}
+					</div>
+				)}
+
+				{/* Stacked Synchronized VA, IOP, and CMT Curves inside the same section */}
+				{visibleTracks.length === 0 ? (
+					<div className="h-[220px] flex items-center justify-center text-xs text-muted-foreground">
+						Please enable at least one metric (BCVA, IOP, or CMT) to view the trend curves.
+					</div>
+				) : (
+					<div className="space-y-0">
+						{visibleTracks.map((track) => {
+							const bottomMost = isBottomMost(track.id);
+							const hoveredREVal = hoveredVisitItem ? (hoveredVisitItem[track.reKey] as number | null) : null;
+							const hoveredLEVal = hoveredVisitItem ? (hoveredVisitItem[track.leKey] as number | null) : null;
+							const trackHasHoveredValue = hoveredREVal != null || hoveredLEVal != null;
+
+							return (
+								<div key={track.id} className="relative">
+									<div className="pl-[76px] pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80 leading-none pointer-events-none">
+										{track.label}
+									</div>
+									{hoveredProcedure && hoveredVisitItem && trackHasHoveredValue && (
+										<div
+											className="absolute top-5 z-30 pointer-events-none"
+											style={{
+												left: `calc(${BASE_MARGIN.left + YAXIS_WIDTH}px + (100% - ${BASE_MARGIN.left + YAXIS_WIDTH + BASE_MARGIN.right}px) * ${hoveredProcedure.proc.position / 100})`,
+												transform:
+													hoveredProcedure.proc.position > 65
+														? "translateX(calc(-100% - 12px))"
+														: "translateX(12px)",
+											}}
+										>
+											<UnifiedTrendTooltip
+												active={true}
+												label={hoveredProcedure.proc.date}
+												metric={track.id}
+											/>
+										</div>
+									)}
+									<ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+										<RechartsLineChart
+											syncId={SYNC_ID}
+											data={unifiedData}
+											onMouseMove={(state: any) => {
+												const nextLabel = typeof state?.activeLabel === "string" ? state.activeLabel : null;
+												if (nextLabel !== hoveredChartDate) {
+													setHoveredChartDate(nextLabel);
+												}
+											}}
+											onMouseLeave={() => setHoveredChartDate(null)}
+											margin={
+												bottomMost
+													? { ...BASE_MARGIN, bottom: 22 }
+													: BASE_MARGIN
+											}
+										>
+											<CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+											<XAxis
+												dataKey="date"
+												hide={!bottomMost}
+												tickFormatter={(date) => formatDateSafe(date, "MMM yy")}
+												tick={{ fontSize: 10, fill: "currentColor" }}
+												interval="preserveStartEnd"
+											/>
+											<YAxis
+												width={YAXIS_WIDTH}
+												domain={track.domain}
+												ticks={track.ticks}
+												tick={{ fontSize: 10, fill: "currentColor" }}
+												tickFormatter={track.tickFormatter}
+											/>
+											<Tooltip
+												allowEscapeViewBox={{ x: true, y: true }}
+												wrapperStyle={{ zIndex: 100, pointerEvents: "none" }}
+												content={(props: any) => <UnifiedTrendTooltip {...props} metric={track.id} />}
+											/>
+
+											{/* Subtle vertical milestone lines for procedures */}
+											{showProcedures &&
+												unifiedData
+													.filter((d) => d.hasProcedure)
+													.map((d) => (
+														<ReferenceLine
+															key={`proc-${track.id}-${d.date}`}
+															x={d.date}
+															stroke="#818cf8"
+															strokeDasharray="2 2"
+															strokeWidth={1}
+															strokeOpacity={0.5}
+														/>
+													))}
+
+											{/* Active vertical crosshair when hovering a procedure icon */}
+											{hoveredProcedure && (
+												<ReferenceLine
+													x={hoveredProcedure.proc.date}
+													stroke="#94a3b8"
+													strokeWidth={1.5}
+												/>
+											)}
+
+											{/* Right Eye Line (Sky Blue, solid) */}
+											{(selectedEye === "BE" || selectedEye === "RE") && (
+												<Line
+													type="monotone"
+													dataKey={track.reKey}
+													stroke="#0284c7"
+													strokeWidth={2.2}
+													dot={{ r: 3, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 1.5 }}
+													activeDot={{ r: 5, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 2 }}
+													connectNulls
+													isAnimationActive={false}
+													name="RE"
+												/>
+											)}
+
+											{/* Left Eye Line (Purple, dashed) */}
+											{(selectedEye === "BE" || selectedEye === "LE") && (
+												<Line
+													type="monotone"
+													dataKey={track.leKey}
+													stroke="#9333ea"
+													strokeWidth={2.2}
+													strokeDasharray="5 5"
+													dot={{ r: 3, fill: "#9333ea", stroke: "#ffffff", strokeWidth: 1.5 }}
+													activeDot={{ r: 5, fill: "#9333ea", stroke: "#ffffff", strokeWidth: 2 }}
+													connectNulls
+													isAnimationActive={false}
+													name="LE"
+												/>
+											)}
+
+											{/* Highlighted dots on RE/LE when hovering a procedure icon */}
+											{hoveredProcedure && (selectedEye === "BE" || selectedEye === "RE") && hoveredREVal != null && (
+												<ReferenceDot
+													x={hoveredProcedure.proc.date}
+													y={hoveredREVal}
+													r={5}
+													fill="#0284c7"
+													stroke="#ffffff"
+													strokeWidth={2}
+												/>
+											)}
+											{hoveredProcedure && (selectedEye === "BE" || selectedEye === "LE") && hoveredLEVal != null && (
+												<ReferenceDot
+													x={hoveredProcedure.proc.date}
+													y={hoveredLEVal}
+													r={5}
+													fill="#9333ea"
+													stroke="#ffffff"
+													strokeWidth={2}
+												/>
+											)}
+										</RechartsLineChart>
+									</ResponsiveContainer>
 								</div>
 							);
 						})}
 					</div>
-				</div>
-			)}
-
-			{/* ========================================================================= */}
-			{/* 1. VISUAL ACUITY (BCVA) CHART TRACK                                       */}
-			{/* ========================================================================= */}
-			{showVA && (
-				<div className="relative overflow-visible rounded-xl border border-border/80 bg-card shadow-xs">
-					{/* Track Header */}
-					<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-border/70 text-xs">
-						<div className="flex items-center gap-2">
-							<Eye className="w-3.5 h-3.5 text-primary" />
-							<span className="font-bold text-foreground">Visual Acuity (BCVA)</span>
-						</div>
-						<div className="flex items-center gap-3 text-[11px]">
-							{(selectedEye === "BE" || selectedEye === "RE") && (
-								<span className="flex items-center gap-1.5 text-foreground font-semibold">
-									<span className="w-3 h-0.5 bg-sky-600 rounded-full inline-block" /> RE (Right Eye)
-								</span>
-							)}
-							{(selectedEye === "BE" || selectedEye === "LE") && (
-								<span className="flex items-center gap-1.5 text-foreground font-semibold">
-									<span className="w-3 h-0.5 bg-purple-600 border-b border-dashed rounded-full inline-block" /> LE (Left Eye)
-								</span>
-							)}
-						</div>
-					</div>
-
-					{/* Recharts Canvas */}
-					<div className="p-1 pt-2">
-						<ResponsiveContainer width="100%" height={CHART_HEIGHT}>
-							<RechartsLineChart
-								syncId={SYNC_ID}
-								data={unifiedData}
-								margin={
-									isBottomMost("VA")
-										? { ...BASE_MARGIN, bottom: 24 }
-										: BASE_MARGIN
-								}
-							>
-								<CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-								<XAxis
-									dataKey="date"
-									hide={!isBottomMost("VA")}
-									tickFormatter={(date) => formatDateSafe(date, "MMM yy")}
-									tick={{ fontSize: 10, fill: "currentColor" }}
-									interval="preserveStartEnd"
-								/>
-								<YAxis
-									width={YAXIS_WIDTH}
-									domain={[vaMin, vaMax]}
-									ticks={vaTicks}
-									tick={{ fontSize: 10, fill: "currentColor" }}
-									tickFormatter={formatVATick}
-								/>
-								<Tooltip
-									allowEscapeViewBox={{ x: true, y: true }}
-									wrapperStyle={{ zIndex: 100, pointerEvents: "none" }}
-									content={(props: any) => <UnifiedTrendTooltip {...props} metric="VA" />}
-								/>
-
-								{/* Subtle vertical milestone lines for procedures */}
-								{showProcedures &&
-									unifiedData
-										.filter((d) => d.hasProcedure)
-										.map((d) => (
-											<ReferenceLine
-												key={`proc-va-${d.date}`}
-												x={d.date}
-												stroke="#818cf8"
-												strokeDasharray="2 2"
-												strokeWidth={1}
-												strokeOpacity={0.5}
-											/>
-										))}
-
-								{/* Right Eye Line (Sky Blue, solid) */}
-								{(selectedEye === "BE" || selectedEye === "RE") && (
-									<Line
-										type="monotone"
-										dataKey="reVA"
-										stroke="#0284c7"
-										strokeWidth={2.2}
-										dot={{ r: 3, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 1.5 }}
-										activeDot={{ r: 5, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 2 }}
-										connectNulls
-										name="RE"
-									/>
-								)}
-
-								{/* Left Eye Line (Purple, dashed) */}
-								{(selectedEye === "BE" || selectedEye === "LE") && (
-									<Line
-										type="monotone"
-										dataKey="leValue"
-										stroke="#9333ea"
-										strokeWidth={2.2}
-										strokeDasharray="5 5"
-										dot={{ r: 3, fill: "#9333ea", stroke: "#ffffff", strokeWidth: 1.5 }}
-										activeDot={{ r: 5, fill: "#9333ea", stroke: "#ffffff", strokeWidth: 2 }}
-										connectNulls
-										name="LE"
-									/>
-								)}
-							</RechartsLineChart>
-						</ResponsiveContainer>
-					</div>
-				</div>
-			)}
-
-			{/* ========================================================================= */}
-			{/* 2. INTRAOCULAR PRESSURE (IOP) CHART TRACK                                 */}
-			{/* ========================================================================= */}
-			{showIOP && (
-				<div className="relative overflow-visible rounded-xl border border-border/80 bg-card shadow-xs">
-					{/* Track Header */}
-					<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-border/70 text-xs">
-						<div className="flex items-center gap-2">
-							<Droplets className="w-3.5 h-3.5 text-primary" />
-							<span className="font-bold text-foreground">Intraocular Pressure (IOP)</span>
-							{/* <span className="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
-								Safe Range: 10 – 21 mmHg
-							</span> */}
-						</div>
-						<div className="flex items-center gap-3 text-[11px]">
-							{(selectedEye === "BE" || selectedEye === "RE") && (
-								<span className="flex items-center gap-1.5 text-foreground font-semibold">
-									<span className="w-3 h-0.5 bg-sky-600 rounded-full inline-block" /> RE (Right Eye)
-								</span>
-							)}
-							{(selectedEye === "BE" || selectedEye === "LE") && (
-								<span className="flex items-center gap-1.5 text-foreground font-semibold">
-									<span className="w-3 h-0.5 bg-purple-600 border-b border-dashed rounded-full inline-block" /> LE (Left Eye)
-								</span>
-							)}
-						</div>
-					</div>
-
-					{/* Recharts Canvas */}
-					<div className="p-1 pt-2">
-						<ResponsiveContainer width="100%" height={CHART_HEIGHT}>
-							<RechartsLineChart
-								syncId={SYNC_ID}
-								data={unifiedData}
-								margin={
-									isBottomMost("IOP")
-										? { ...BASE_MARGIN, bottom: 24 }
-										: BASE_MARGIN
-								}
-							>
-								<CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-								<XAxis
-									dataKey="date"
-									hide={!isBottomMost("IOP")}
-									tickFormatter={(date) => formatDateSafe(date, "MMM yy")}
-									tick={{ fontSize: 10, fill: "currentColor" }}
-									interval="preserveStartEnd"
-								/>
-								<YAxis
-									width={YAXIS_WIDTH}
-									domain={[iopMin, iopMax]}
-									tick={{ fontSize: 10, fill: "currentColor" }}
-									tickFormatter={(v) => `${v}`}
-								/>
-								<Tooltip
-									allowEscapeViewBox={{ x: true, y: true }}
-									wrapperStyle={{ zIndex: 100, pointerEvents: "none" }}
-									content={(props: any) => <UnifiedTrendTooltip {...props} metric="IOP" />}
-								/>
-
-								{/* Subtle vertical milestone lines for procedures */}
-								{showProcedures &&
-									unifiedData
-										.filter((d) => d.hasProcedure)
-										.map((d) => (
-											<ReferenceLine
-												key={`proc-iop-${d.date}`}
-												x={d.date}
-												stroke="#818cf8"
-												strokeDasharray="2 2"
-												strokeWidth={1}
-												strokeOpacity={0.5}
-											/>
-										))}
-
-								{/* Right Eye Line */}
-								{(selectedEye === "BE" || selectedEye === "RE") && (
-									<Line
-										type="monotone"
-										dataKey="reIOP"
-										stroke="#0284c7"
-										strokeWidth={2.2}
-										dot={{ r: 3, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 1.5 }}
-										activeDot={{ r: 5, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 2 }}
-										connectNulls
-										name="RE"
-									/>
-								)}
-
-								{/* Left Eye Line */}
-								{(selectedEye === "BE" || selectedEye === "LE") && (
-									<Line
-										type="monotone"
-										dataKey="leIOP"
-										stroke="#9333ea"
-										strokeWidth={2.2}
-										strokeDasharray="5 5"
-										dot={{ r: 3, fill: "#9333ea", stroke: "#ffffff", strokeWidth: 1.5 }}
-										activeDot={{ r: 5, fill: "#9333ea", stroke: "#ffffff", strokeWidth: 2 }}
-										connectNulls
-										name="LE"
-									/>
-								)}
-							</RechartsLineChart>
-						</ResponsiveContainer>
-					</div>
-				</div>
-			)}
-
-			{/* ========================================================================= */}
-			{/* 3. CENTRAL MACULAR THICKNESS (CMT) CHART TRACK                           */}
-			{/* ========================================================================= */}
-			{showCMT && (
-				<div className="relative overflow-visible rounded-xl border border-border/80 bg-card shadow-xs">
-					{/* Track Header */}
-					<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-border/70 text-xs">
-						<div className="flex items-center gap-2">
-							<ScanLine className="w-3.5 h-3.5 text-primary" />
-							<span className="font-bold text-foreground">Central Macular Thickness (CMT)</span>
-							{/* <span className="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
-								Normal Limit: ≤ 280 µm
-							</span> */}
-						</div>
-						<div className="flex items-center gap-3 text-[11px]">
-							{(selectedEye === "BE" || selectedEye === "RE") && (
-								<span className="flex items-center gap-1.5 text-foreground font-semibold">
-									<span className="w-3 h-0.5 bg-sky-600 rounded-full inline-block" /> RE (Right Eye)
-								</span>
-							)}
-							{(selectedEye === "BE" || selectedEye === "LE") && (
-								<span className="flex items-center gap-1.5 text-foreground font-semibold">
-									<span className="w-3 h-0.5 bg-purple-600 border-b border-dashed rounded-full inline-block" /> LE (Left Eye)
-								</span>
-							)}
-						</div>
-					</div>
-
-					{/* Recharts Canvas */}
-					<div className="p-1 pt-2">
-						<ResponsiveContainer width="100%" height={CHART_HEIGHT}>
-							<RechartsLineChart
-								syncId={SYNC_ID}
-								data={unifiedData}
-								margin={
-									isBottomMost("CMT")
-										? { ...BASE_MARGIN, bottom: 24 }
-										: BASE_MARGIN
-								}
-							>
-								<CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-								<XAxis
-									dataKey="date"
-									hide={!isBottomMost("CMT")}
-									tickFormatter={(date) => formatDateSafe(date, "MMM yy")}
-									tick={{ fontSize: 10, fill: "currentColor" }}
-									interval="preserveStartEnd"
-								/>
-								<YAxis
-									width={YAXIS_WIDTH}
-									domain={[cmtMin, cmtMax]}
-									tick={{ fontSize: 10, fill: "currentColor" }}
-									tickFormatter={(v) => `${v}`}
-								/>
-								<Tooltip
-									allowEscapeViewBox={{ x: true, y: true }}
-									wrapperStyle={{ zIndex: 100, pointerEvents: "none" }}
-									content={(props: any) => <UnifiedTrendTooltip {...props} metric="CMT" />}
-								/>
-
-								{/* Subtle vertical milestone lines for procedures */}
-								{showProcedures &&
-									unifiedData
-										.filter((d) => d.hasProcedure)
-										.map((d) => (
-											<ReferenceLine
-												key={`proc-cmt-${d.date}`}
-												x={d.date}
-												stroke="#818cf8"
-												strokeDasharray="2 2"
-												strokeWidth={1}
-												strokeOpacity={0.5}
-											/>
-										))}
-
-								{/* Right Eye Line */}
-								{(selectedEye === "BE" || selectedEye === "RE") && (
-									<Line
-										type="monotone"
-										dataKey="reCMT"
-										stroke="#0284c7"
-										strokeWidth={2.2}
-										dot={{ r: 3, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 1.5 }}
-										activeDot={{ r: 5, fill: "#0284c7", stroke: "#ffffff", strokeWidth: 2 }}
-										connectNulls
-										name="RE"
-									/>
-								)}
-
-								{/* Left Eye Line */}
-								{(selectedEye === "BE" || selectedEye === "LE") && (
-									<Line
-										type="monotone"
-										dataKey="leCMT"
-										stroke="#9333ea"
-										strokeWidth={2.2}
-										strokeDasharray="5 5"
-										dot={{ r: 3, fill: "#9333ea", stroke: "#ffffff", strokeWidth: 1.5 }}
-										activeDot={{ r: 5, fill: "#9333ea", stroke: "#ffffff", strokeWidth: 2 }}
-										connectNulls
-										name="LE"
-									/>
-								)}
-							</RechartsLineChart>
-						</ResponsiveContainer>
-					</div>
-				</div>
-			)}
+				)}
+			</div>
 		</div>
 	);
 
@@ -776,7 +787,7 @@ export function LineChart({
 	}
 
 	return (
-		<Card className="overflow-hidden">
+		<Card className="overflow-visible">
 			<CardHeader className="pb-1 pt-3">
 				<CardTitle className="text-sm font-bold">Bilateral Visual Acuity, IOP, and CMT Trends</CardTitle>
 			</CardHeader>

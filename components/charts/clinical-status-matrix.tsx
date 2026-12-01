@@ -190,7 +190,7 @@ function MetricEyeTrack({
 		: delta.trend === "up"
 		? "text-[#00a978]"
 		: delta.trend === "down"
-		? "text-[#f06d22]"
+		? "text-[#b45a62] dark:text-rose-400"
 		: "text-[#8aa0bb]";
 
 	if (!hasValue) {
@@ -214,7 +214,7 @@ function MetricEyeTrack({
 							{eye}
 						</span>
 						<span
-							className={`font-bold text-xs truncate ${isAbnormal ? "text-[#f06d22]" : "text-[#0a315c] dark:text-slate-100"}`}
+							className={`font-bold text-xs truncate ${isAbnormal ? "text-[#b45a62] dark:text-rose-400" : "text-[#0a315c] dark:text-slate-100"}`}
 						>
 							{value}
 								{unit && <span className="text-xs font-semibold text-[#537397] ml-1">{unit}</span>}

@@ -1359,13 +1359,13 @@ export function ObservationsView({
 						const comparedMedValues = isComparing
 							? comparedVisitIndices.map((idx) => {
 									const meds = getVisitMedications(visits[idx]).filter(
-										(m) => progressionEye === "BE" || m.eye === "BE" || m.eye === progressionEye
+										(m: { eye: string; }) => progressionEye === "BE" || m.eye === "BE" || m.eye === progressionEye
 									);
 									return {
 										idx,
 										value:
 											meds.length > 0
-												? meds.map((m) => `${m.name}${m.frequency ? ` (${m.frequency})` : ""} [${m.eye}]`).join(", ")
+												? meds.map((m: { name: any; frequency: any; eye: any; }) => `${m.name}${m.frequency ? ` (${m.frequency})` : ""} [${m.eye}]`).join(", ")
 												: "—",
 									};
 							  })

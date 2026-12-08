@@ -41,6 +41,7 @@ interface LineChartProps {
 	showProcedures?: boolean;
 	selectedEye?: "BE" | "RE" | "LE";
 	hideCardWrapper?: boolean;
+	onProcedureClick?: (date: string) => void;
 }
 
 // Helper to safely format dates without throwing
@@ -77,6 +78,7 @@ export function LineChart({
 	showProcedures = true,
 	selectedEye = "BE",
 	hideCardWrapper = true,
+	onProcedureClick,
 }: LineChartProps) {
 	const reSource = rawREData || fallbackData || { procedures: [], visualAcuityData: [], iopData: [], cmtData: [] };
 	const leSource = rawLEData || fallbackData || { procedures: [], visualAcuityData: [], iopData: [], cmtData: [] };
@@ -537,10 +539,19 @@ export function LineChart({
 							return (
 								<div
 									key={`${procedure.date}-${procedure.name}-${idx}`}
+									role="button"
+									tabIndex={0}
 									className="absolute top-0.5 cursor-pointer transition-transform hover:scale-125 p-1 rounded-full hover:bg-muted/70"
 									style={{
 										left: `calc(${procedure.position}% + ${procedure.offsetIndex * 18}px)`,
 										transform: "translateX(-50%)",
+									}}
+									onClick={() => onProcedureClick?.(procedure.date)}
+									onKeyDown={(e) => {
+										if (e.key === "Enter" || e.key === " ") {
+											e.preventDefault();
+											onProcedureClick?.(procedure.date);
+										}
 									}}
 									onMouseEnter={(e) => handleProcedureMouseEnter(e, procedure)}
 									onMouseLeave={() => setHoveredProcedure(null)}
@@ -636,12 +647,9 @@ export function LineChart({
 
 							return (
 								<div key={track.id} className="relative">
-									<div className="pl-[76px] pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80 leading-none pointer-events-none">
-										{track.label}
-									</div>
 									{hoveredProcedure && hoveredVisitItem && trackHasHoveredValue && (
 										<div
-											className="absolute top-5 z-30 pointer-events-none"
+											className="absolute top-2 z-30 pointer-events-none"
 											style={{
 												left: `calc(${BASE_MARGIN.left + YAXIS_WIDTH}px + (100% - ${BASE_MARGIN.left + YAXIS_WIDTH + BASE_MARGIN.right}px) * ${hoveredProcedure.proc.position / 100})`,
 												transform:

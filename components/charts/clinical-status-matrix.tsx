@@ -35,6 +35,7 @@ interface ClinicalStatusMatrixProps {
 	showIOP?: boolean;
 	showCMT?: boolean;
 	showProcedures?: boolean;
+	onProcedureClick?: (date: string) => void;
 }
 
 type StatusSeverity = "normal" | "moderate" | "critical" | "unknown";
@@ -256,6 +257,7 @@ export function ClinicalStatusMatrix({
 	showIOP = true,
 	showCMT = true,
 	showProcedures = true,
+	onProcedureClick,
 }: ClinicalStatusMatrixProps) {
 	// Standardize sources
 	const reSource = rawREData || fallbackData || { procedures: [], visualAcuityData: [], iopData: [], cmtData: [] };
@@ -891,15 +893,19 @@ export function ClinicalStatusMatrix({
 																return (
 																	<Tooltip key={pIdx}>
 																		<TooltipTrigger asChild>
-																	<div className="w-full inline-flex items-center gap-1.5 rounded-md bg-[#f6f8fb] px-2.5 py-1.5 text-xs font-medium text-[#0b2d55] transition-colors hover:bg-[#eef3f8] cursor-pointer dark:bg-slate-800">
-																		<span className={`text-xs font-bold ${isRE ? "text-[#0089df]" : isLE ? "text-[#6828ee]" : "text-[#738aa6]"}`}>
+																			<button
+																				type="button"
+																				onClick={() => onProcedureClick?.(col.date)}
+																				className="w-full inline-flex items-center gap-1.5 rounded-md bg-[#f6f8fb] px-2.5 py-1.5 text-xs font-medium text-[#0b2d55] transition-colors hover:bg-[#eef3f8] cursor-pointer dark:bg-slate-800 text-left"
+																			>
+																				<span className={`text-xs font-bold ${isRE ? "text-[#0089df]" : isLE ? "text-[#6828ee]" : "text-[#738aa6]"}`}>
 																					{proc.eyeTag}:
 																				</span>
-																		<IconComponent className="w-3.5 h-3.5 text-[#6f89a7] shrink-0" />
-																		<span className="truncate text-xs text-[#0b2d55] font-semibold">
+																				<IconComponent className="w-3.5 h-3.5 text-[#6f89a7] shrink-0" />
+																				<span className="truncate text-xs text-[#0b2d55] font-semibold">
 																					{proc.name}
 																				</span>
-																			</div>
+																			</button>
 																		</TooltipTrigger>
 																		<TooltipContent side="top" className="text-xs p-2 shadow-md border border-border/80 bg-popover text-popover-foreground">
 																			<div className="flex flex-col gap-1 min-w-[130px]">

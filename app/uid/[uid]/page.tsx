@@ -44,6 +44,11 @@ export default function PatientDetailPage() {
 	const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 	const [sidebarWidth, setSidebarWidth] = useState(440);
 	const [resizing, setResizing] = useState(false);
+	const [isSummaryStreaming, setIsSummaryStreaming] = useState(false);
+	const [summaryStreamVersion, setSummaryStreamVersion] = useState(0);
+	const fallbackSummaryRef = React.useRef<PatientClinicalSummary | null>(null);
+	const streamFailedRef = React.useRef(false);
+	const [selectedProcedureVisit, setSelectedProcedureVisit] = useState<{ date: string; nonce: number } | null>(null);
 
 	const startResize = useCallback(
 		(e: React.PointerEvent<HTMLDivElement>) => {
@@ -69,16 +74,107 @@ export default function PatientDetailPage() {
 	useEffect(() => {
 		const loadData = async () => {
 			setLoading(true);
+			setClinicalSummary(null);
+			fallbackSummaryRef.current = null;
+			streamFailedRef.current = false;
 			resetProcedureColors();
 			const result = await loadPatientWithClinicalSummary(uid);
 			if (result) {
 				setPatientData(result.patientData);
-				setClinicalSummary(result.clinicalSummary);
+				fallbackSummaryRef.current = result.clinicalSummary;
+				if (streamFailedRef.current) {
+					setClinicalSummary(result.clinicalSummary);
+				}
 			}
 			setLoading(false);
 		};
 
 		loadData();
+	}, [uid]);
+
+	// Stream latest clinical summary via SSE in background for Patient Context sidebar
+	useEffect(() => {
+		if (!uid) return;
+
+		setIsSummaryStreaming(true);
+		const eventSource = new EventSource(
+			`/api/stream/summary?uid=${encodeURIComponent(uid)}`
+		);
+		let isFinished = false;
+
+		eventSource.onmessage = (event) => {
+			try {
+				const payload = JSON.parse(event.data);
+
+				if (payload?.type === "status") {
+					setIsSummaryStreaming(true);
+				} else if (
+					(payload?.type === "chunk" ||
+						payload?.type === "token" ||
+						payload?.type === "delta") &&
+					payload?.data
+				) {
+					const d = payload.data;
+					setClinicalSummary((prev) => ({
+						uid: d.uid ?? prev?.uid ?? uid,
+						visitCount: d.visit_count ?? prev?.visitCount ?? 0,
+						firstVisit: d.first_visit ?? prev?.firstVisit ?? "",
+						lastVisit: d.last_visit ?? prev?.lastVisit ?? "",
+						mrNo: d.mr_no ?? prev?.mrNo ?? "",
+						reSummary: d.re_summary ?? prev?.reSummary ?? "",
+						leSummary: d.le_summary ?? prev?.leSummary ?? "",
+						beSummary: d.be_summary ?? prev?.beSummary ?? "",
+						clinicalNote: d.clinical_note ?? prev?.clinicalNote ?? "",
+						createdAt: d.created_at ?? prev?.createdAt ?? "",
+					}));
+				} else if (payload?.type === "complete" && payload?.data) {
+					const d = payload.data;
+					setClinicalSummary({
+						uid: d.uid ?? uid,
+						visitCount: d.visit_count ?? 0,
+						firstVisit: d.first_visit ?? "",
+						lastVisit: d.last_visit ?? "",
+						mrNo: d.mr_no ?? "",
+						reSummary: d.re_summary ?? "",
+						leSummary: d.le_summary ?? "",
+						beSummary: d.be_summary ?? "",
+						clinicalNote: d.clinical_note ?? "",
+						createdAt: d.created_at ?? "",
+					});
+					setSummaryStreamVersion((v) => v + 1);
+					isFinished = true;
+					setIsSummaryStreaming(false);
+					eventSource.close();
+				} else if (payload?.type === "error") {
+					isFinished = true;
+					streamFailedRef.current = true;
+					if (fallbackSummaryRef.current) {
+						setClinicalSummary((prev) => prev ?? fallbackSummaryRef.current);
+					}
+					setIsSummaryStreaming(false);
+					eventSource.close();
+				}
+			} catch (err) {
+				console.error("Failed to parse summary stream event:", err);
+			}
+		};
+
+		eventSource.onerror = () => {
+			if (!isFinished) {
+				streamFailedRef.current = true;
+				if (fallbackSummaryRef.current) {
+					setClinicalSummary((prev) => prev ?? fallbackSummaryRef.current);
+				}
+				setIsSummaryStreaming(false);
+				eventSource.close();
+			}
+		};
+
+		return () => {
+			isFinished = true;
+			setIsSummaryStreaming(false);
+			eventSource.close();
+		};
 	}, [uid]);
 
 	// Compute bilateral data for patient without requiring eye toggle
@@ -391,6 +487,8 @@ export default function PatientDetailPage() {
 				<PatientContextSidebar
 					clinicalSummary={clinicalSummary}
 					diseases={computedData.diseases}
+					isStreaming={isSummaryStreaming}
+					streamVersion={summaryStreamVersion}
 					sidebarWidth={sidebarWidth}
 					setSidebarWidth={setSidebarWidth}
 					mobileOpen={mobileSidebarOpen}
@@ -411,6 +509,7 @@ export default function PatientDetailPage() {
 								beData={computedData.beChartData}
 								metrics={lineChartMetrics}
 								defaultMode="matrix"
+								onProcedureClick={(date) => setSelectedProcedureVisit({ date, nonce: Date.now() })}
 							/>
 						</div>
 					)}
@@ -419,6 +518,7 @@ export default function PatientDetailPage() {
 					<ObservationsView
 						patientData={patientData}
 						computedData={computedData}
+						selectedVisitRequest={selectedProcedureVisit}
 					/>
 				</main>
 			</div>

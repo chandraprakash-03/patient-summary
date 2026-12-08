@@ -23,6 +23,7 @@ interface ClinicalMetricsViewProps {
 	data?: ChartData;
 	metrics: MetricConfig[];
 	defaultMode?: "matrix" | "trend";
+	onProcedureClick?: (date: string) => void;
 }
 
 export function ClinicalMetricsView({
@@ -32,6 +33,7 @@ export function ClinicalMetricsView({
 	data: fallbackData,
 	metrics,
 	defaultMode = "matrix",
+	onProcedureClick,
 }: ClinicalMetricsViewProps) {
 	const [viewMode, setViewMode] = useState<"matrix" | "trend">(defaultMode);
 	const [selectedEye, setSelectedEye] = useState<"BE" | "RE" | "LE">("BE");
@@ -174,6 +176,7 @@ export function ClinicalMetricsView({
 							showIOP={showIOP}
 							showCMT={showCMT}
 							showProcedures={showProcedures}
+							onProcedureClick={onProcedureClick}
 						/>
 					</div>
 				) : (
@@ -296,6 +299,7 @@ export function ClinicalMetricsView({
 								showProcedures={showProcedures}
 								selectedEye={selectedEye}
 								hideCardWrapper={true}
+								onProcedureClick={onProcedureClick}
 							/>
 						</div>
 					</div>

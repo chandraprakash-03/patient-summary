@@ -76,6 +76,7 @@ interface ObservationsViewProps {
 		vesselsData: GanttData[];
 		undilatedFundusData: GanttData[];
 	};
+	selectedVisitRequest?: { date: string; nonce: number } | null;
 }
 
 // Helper to determine clinical severity of an observation text
@@ -203,6 +204,7 @@ export function getLateralityStyles(eye: "RE" | "LE" | "BE" | string) {
 export function ObservationsView({
 	patientData,
 	computedData,
+	selectedVisitRequest,
 }: ObservationsViewProps) {
 	const [activeMode, setActiveMode] = useState<ObservationMode>("longitudinalMatrix");
 	const [showBaselineComparison, setShowBaselineComparison] = useState<boolean>(false);
@@ -288,8 +290,25 @@ export function ObservationsView({
 	}, [visits]);
 
 	// Auto-scroll selected visit into view inside the 5-item filmstrip viewport
+	const containerRef = useRef<HTMLDivElement | null>(null);
 	const scrubberContainerRef = useRef<HTMLDivElement | null>(null);
 	const selectedScrubberRef = useRef<HTMLButtonElement | null>(null);
+
+	useEffect(() => {
+		if (!selectedVisitRequest?.date || visits.length === 0) return;
+		const targetDate = selectedVisitRequest.date.slice(0, 10);
+		const matchedIndex = visits.findIndex(
+			(v) => v.d === selectedVisitRequest.date || (v.d && v.d.slice(0, 10) === targetDate)
+		);
+		if (matchedIndex !== -1) {
+			setActiveMode("longitudinalMatrix");
+			setInspectorVisitIndex(matchedIndex);
+			setCompareVisitIndices(
+				isCompareMode ? getDefaultCompareIndices(matchedIndex, visits.length) : []
+			);
+			containerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+		}
+	}, [selectedVisitRequest, visits]);
 
 	useEffect(() => {
 		if (selectedScrubberRef.current && scrubberContainerRef.current) {
@@ -874,7 +893,7 @@ export function ObservationsView({
 	}, [anatomicalLayers, currentVisit, visits]);
 
 	return (
-		<div className="w-full rounded-xl border border-border bg-card shadow-xs overflow-hidden transition-all">
+		<div ref={containerRef} className="w-full rounded-xl border border-border bg-card shadow-xs overflow-hidden transition-all">
 			{/* Top Header */}
 			<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-b">
 				<div className="flex items-center gap-2.5">

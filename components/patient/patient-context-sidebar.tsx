@@ -16,6 +16,8 @@ import { Disease, PatientClinicalSummary } from "@/types/patient";
 interface PatientContextSidebarProps {
 	clinicalSummary: PatientClinicalSummary | null;
 	diseases?: Disease[];
+	isStreaming?: boolean;
+	streamVersion?: number;
 	sidebarWidth: number;
 	setSidebarWidth: (width: number) => void;
 	mobileOpen: boolean;
@@ -38,6 +40,8 @@ interface ParsedEyeSection {
 export function PatientContextSidebar({
 	clinicalSummary,
 	diseases = [],
+	isStreaming = false,
+	streamVersion = 0,
 	sidebarWidth,
 	setSidebarWidth,
 	mobileOpen,
@@ -68,7 +72,8 @@ export function PatientContextSidebar({
 	const parseEyeText = (text: string): ParsedEyeSummary => {
 		if (!text) return { title: "", sections: [] };
 
-		const trimmed = text.trim();
+		const trimmed = text.replace(/(?:^|\s)#{2,}\s*$/g, "").trim();
+		if (!trimmed) return { title: "", sections: [] };
 		// Look for standard headings: CURRENT STATUS, COURSE, DETAILS, PLAN, etc.
 		const headingRegex = /(CURRENT STATUS|COURSE|DETAILS|PLAN|IMPRESSION|DIAGNOSIS):\s*/gi;
 		const matches: { heading: string; index: number; length: number }[] = [];
@@ -84,7 +89,10 @@ export function PatientContextSidebar({
 
 		if (matches.length === 0) {
 			// No standard labeled headings; check for title line or return raw
-			const lines = trimmed.split("\n").map((l) => l.trim()).filter(Boolean);
+			const lines = trimmed
+				.split("\n")
+				.map((l) => l.trim())
+				.filter((l) => l && !/^#{2,}$/.test(l));
 			if (lines.length > 1) {
 				return {
 					title: lines[0],
@@ -94,7 +102,7 @@ export function PatientContextSidebar({
 			return {
 				title: "",
 				sections: [],
-				rawFallback: trimmed,
+				rawFallback: lines[0] || "",
 			};
 		}
 
@@ -121,23 +129,81 @@ export function PatientContextSidebar({
 		};
 	};
 
+	const fullBeText = clinicalSummary?.beSummary || "";
+	const fullReText = clinicalSummary?.reSummary || "";
+	const fullLeText = clinicalSummary?.leSummary || "";
+	const fullNoteText = clinicalSummary?.clinicalNote || "";
+	const totalSummaryChars =
+		fullBeText.length + fullReText.length + fullLeText.length + fullNoteText.length;
+
+	const [revealedChars, setRevealedChars] = useState(0);
+
+	// Reset typewriting progress when a new patient or stream starts/completes
+	React.useEffect(() => {
+		setRevealedChars(0);
+	}, [clinicalSummary?.uid, streamVersion]);
+
+	// Chatbot-style typewriting animation across BE -> RE -> LE -> Clinical Note
+	React.useEffect(() => {
+		if (totalSummaryChars === 0 || revealedChars >= totalSummaryChars) return;
+
+		const timer = window.setInterval(() => {
+			setRevealedChars((prev) => {
+				const next = prev + 5;
+				if (next >= totalSummaryChars) {
+					window.clearInterval(timer);
+					return totalSummaryChars;
+				}
+				return next;
+			});
+		}, 16);
+
+		return () => window.clearInterval(timer);
+	}, [totalSummaryChars, revealedChars]);
+
+	const isTyping = totalSummaryChars > 0 && revealedChars < totalSummaryChars;
+	const showLiveBadge = isStreaming || isTyping;
+
+	const beSliceLen = Math.min(revealedChars, fullBeText.length);
+	const reOffset = fullBeText.length;
+	const reSliceLen = Math.max(0, Math.min(revealedChars - reOffset, fullReText.length));
+	const leOffset = reOffset + fullReText.length;
+	const leSliceLen = Math.max(0, Math.min(revealedChars - leOffset, fullLeText.length));
+	const noteOffset = leOffset + fullLeText.length;
+	const noteSliceLen = Math.max(0, Math.min(revealedChars - noteOffset, fullNoteText.length));
+
+	const activeTypingSection: "be" | "re" | "le" | "note" | null = !isTyping
+		? null
+		: beSliceLen < fullBeText.length
+		? "be"
+		: reSliceLen < fullReText.length
+		? "re"
+		: leSliceLen < fullLeText.length
+		? "le"
+		: "note";
+
+	const displayedBeText = fullBeText.slice(0, beSliceLen);
+	const displayedReText = fullReText.slice(0, reSliceLen);
+	const displayedLeText = fullLeText.slice(0, leSliceLen);
+	const displayedNoteText = fullNoteText.slice(0, noteSliceLen);
+
 	const beData = React.useMemo(() => {
-		if (!clinicalSummary?.beSummary) return null;
-		return parseEyeText(clinicalSummary.beSummary);
-	}, [clinicalSummary?.beSummary]);
+		if (!displayedBeText) return null;
+		return parseEyeText(displayedBeText);
+	}, [displayedBeText]);
 
 	const reData = React.useMemo(() => {
-		if (!clinicalSummary?.reSummary) return null;
-		return parseEyeText(clinicalSummary.reSummary);
-	}, [clinicalSummary?.reSummary]);
+		if (!displayedReText) return null;
+		return parseEyeText(displayedReText);
+	}, [displayedReText]);
 
 	const leData = React.useMemo(() => {
-		if (!clinicalSummary?.leSummary) return null;
-		return parseEyeText(clinicalSummary.leSummary);
-	}, [clinicalSummary?.leSummary]);
+		if (!displayedLeText) return null;
+		return parseEyeText(displayedLeText);
+	}, [displayedLeText]);
 
 	const hasAnyData = Boolean(
-		beData || reData || leData || clinicalSummary?.clinicalNote || diseases.length > 0
+		beData || reData || leData || displayedNoteText || diseases.length > 0 || isStreaming
 	);
 
 	// Collapsed sidebar rail view (Desktop)
@@ -191,8 +257,15 @@ export function PatientContextSidebar({
 				<div className="flex items-center gap-2.5">
 					<Stethoscope className="w-4 h-4 text-[#1176bc] shrink-0" />
 					<div>
-						<div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-							PATIENT CONTEXT
+						<div className="flex items-center gap-2">
+							<span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
+								PATIENT CONTEXT
+							</span>
+							{showLiveBadge && (
+								<span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#1176bc] bg-[#1176bc]/10 px-1.5 py-0.2 rounded-full animate-pulse">
+									Streaming
+								</span>
+							)}
 						</div>
 						<div className="text-[15px] font-black text-[#0f2d4a] dark:text-slate-100 tracking-tight leading-tight">
 							Clinical Status &amp; Course
@@ -225,10 +298,27 @@ export function PatientContextSidebar({
 			<div className="flex-1 overflow-y-auto box-scroll px-5 py-4 divide-y divide-[#e2edf5] dark:divide-slate-800/80">
 				{!hasAnyData ? (
 					<div className="text-xs text-muted-foreground px-4 py-6 text-center">
-						No clinical summary or notes recorded for this patient.
+						{isStreaming
+							? "Streaming clinical summary..."
+							: "No clinical summary or notes recorded for this patient."}
 					</div>
 				) : (
 					<>
+						{/* Background streaming placeholder while waiting for first streamed summary chunk */}
+						{isStreaming && totalSummaryChars === 0 && (
+							<div className="pb-4 space-y-2">
+								<div className="flex items-center gap-2 text-xs font-semibold text-[#1176bc]">
+									<span className="w-2 h-2 rounded-full bg-[#1176bc] animate-ping" />
+									<span>Streaming clinical summary...</span>
+								</div>
+								<div className="space-y-1.5 animate-pulse">
+									<div className="h-3 bg-slate-200/80 dark:bg-slate-800 rounded w-3/4" />
+									<div className="h-3 bg-slate-200/70 dark:bg-slate-800 rounded w-full" />
+									<div className="h-3 bg-slate-200/60 dark:bg-slate-800 rounded w-5/6" />
+								</div>
+							</div>
+						)}
+
 						{/* 1. BILATERAL · BE */}
 						{beData && (
 							<AccordionSection
@@ -240,6 +330,7 @@ export function PatientContextSidebar({
 								title={beData.title}
 								sections={beData.sections}
 								rawFallback={beData.rawFallback}
+								isTyping={activeTypingSection === "be"}
 								isFirst
 							/>
 						)}
@@ -255,6 +346,7 @@ export function PatientContextSidebar({
 								title={reData.title}
 								sections={reData.sections}
 								rawFallback={reData.rawFallback}
+								isTyping={activeTypingSection === "re"}
 							/>
 						)}
 
@@ -269,11 +361,12 @@ export function PatientContextSidebar({
 								title={leData.title}
 								sections={leData.sections}
 								rawFallback={leData.rawFallback}
+								isTyping={activeTypingSection === "le"}
 							/>
 						)}
 
 						{/* 4. CLINICAL NOTE */}
-						{clinicalSummary?.clinicalNote && (
+						{displayedNoteText && (
 							<div className="py-4">
 								<button
 									onClick={() => toggleSection("note")}
@@ -296,7 +389,10 @@ export function PatientContextSidebar({
 								</button>
 								{expandedSections.note && (
 									<div className="pt-2 text-[13px] leading-relaxed font-medium text-slate-800 dark:text-slate-100">
-										{clinicalSummary.clinicalNote}
+										{displayedNoteText}
+										{activeTypingSection === "note" && (
+											<span className="inline-block w-1.5 h-3.5 bg-[#1176bc] align-middle ml-0.5 animate-pulse rounded-[1px]" />
+										)}
 									</div>
 								)}
 							</div>
@@ -385,6 +481,7 @@ interface AccordionSectionProps {
 	title?: string;
 	sections: ParsedEyeSection[];
 	rawFallback?: string;
+	isTyping?: boolean;
 	isFirst?: boolean;
 }
 
@@ -397,8 +494,13 @@ function AccordionSection({
 	title,
 	sections,
 	rawFallback,
+	isTyping = false,
 	isFirst = false,
 }: AccordionSectionProps) {
+	const cursor = isTyping ? (
+		<span className="inline-block w-1.5 h-3.5 bg-[#1176bc] align-middle ml-0.5 animate-pulse rounded-[1px]" />
+	) : null;
+
 	return (
 		<div className={isFirst ? "pb-4" : "py-4"}>
 			{/* Accordion Header */}
@@ -433,6 +535,7 @@ function AccordionSection({
 					{title && (
 						<h4 className="text-[15px] font-black text-[#0f2d4a] dark:text-slate-100 tracking-tight leading-snug">
 							{title}
+							{sections.length === 0 && !rawFallback && cursor}
 						</h4>
 					)}
 
@@ -446,6 +549,7 @@ function AccordionSection({
 									</span>{" "}
 									<span className="font-medium text-slate-800 dark:text-slate-100">
 										{section.content}
+										{idx === sections.length - 1 && cursor}
 									</span>
 								</div>
 							))}
@@ -453,6 +557,7 @@ function AccordionSection({
 					) : rawFallback ? (
 						<div className="text-[13px] leading-relaxed font-medium text-slate-800 dark:text-slate-100">
 							{rawFallback}
+							{cursor}
 						</div>
 					) : null}
 				</div>

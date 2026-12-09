@@ -242,29 +242,21 @@ export function ObservationsView({
 	const isLatestSelected = inspectorVisitIndex === visits.length - 1;
 	const isBaselineSelected = inspectorVisitIndex === 0;
 
-	// State for Anterior & Posterior Comparison Filter (Compare up to 3 visits: selected + 2 others within ±3 visits or Baseline)
+	// State for Anterior & Posterior Comparison Filter (Compare up to 3 user-selected visits)
 	const [isCompareMode, setIsCompareMode] = useState<boolean>(false);
 	const [compareVisitIndices, setCompareVisitIndices] = useState<number[]>([]);
-
-	const getDefaultCompareIndices = (anchorIndex: number, totalVisits: number): number[] => {
-		if (totalVisits <= 1) return [];
-		if (totalVisits === 2) return [anchorIndex === 0 ? 1 : 0];
-		if (anchorIndex === 0) return [1, 2];
-		if (anchorIndex === totalVisits - 1) return [totalVisits - 3, totalVisits - 2];
-		return [anchorIndex - 1, anchorIndex + 1];
-	};
 
 	const validCompareIndices = useMemo(() => {
 		const unique = Array.from(new Set(compareVisitIndices));
 		return unique
-			.filter((idx) => idx >= 0 && idx < visits.length && idx !== inspectorVisitIndex)
-			.slice(0, 2);
-	}, [compareVisitIndices, visits.length, inspectorVisitIndex]);
+			.filter((idx) => idx >= 0 && idx < visits.length)
+			.slice(0, 3);
+	}, [compareVisitIndices, visits.length]);
 
-	const isComparing = isCompareMode && validCompareIndices.length > 0;
+	const isComparing = isCompareMode && validCompareIndices.length >= 2;
 	const comparedVisitIndices = useMemo(() => {
 		if (!isComparing) return [inspectorVisitIndex];
-		return Array.from(new Set([inspectorVisitIndex, ...validCompareIndices])).sort((a, b) => a - b);
+		return [...validCompareIndices].sort((a, b) => a - b);
 	}, [isComparing, inspectorVisitIndex, validCompareIndices]);
 
 	const formatShortVisitLabel = (idx: number) =>
@@ -272,9 +264,7 @@ export function ObservationsView({
 
 	const handleSelectVisit = (newIdx: number) => {
 		setInspectorVisitIndex(newIdx);
-		setCompareVisitIndices(
-			isCompareMode ? getDefaultCompareIndices(newIdx, visits.length) : []
-		);
+		setCompareVisitIndices([]);
 	};
 
 	// Check if any filter or non-default state is active (for Reset button)
@@ -303,9 +293,7 @@ export function ObservationsView({
 		if (matchedIndex !== -1) {
 			setActiveMode("longitudinalMatrix");
 			setInspectorVisitIndex(matchedIndex);
-			setCompareVisitIndices(
-				isCompareMode ? getDefaultCompareIndices(matchedIndex, visits.length) : []
-			);
+			setCompareVisitIndices([]);
 			containerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 		}
 	}, [selectedVisitRequest, visits]);
@@ -980,15 +968,13 @@ export function ObservationsView({
 									onClick={() => {
 										const next = !isCompareMode;
 										setIsCompareMode(next);
-										setCompareVisitIndices(
-											next ? getDefaultCompareIndices(inspectorVisitIndex, visits.length) : []
-										);
+										setCompareVisitIndices([]);
 									}}
 									className={`h-7.5 px-3 text-xs font-semibold rounded-lg border transition-all flex items-center gap-1.5 shadow-2xs ${isCompareMode
 										? "bg-primary text-primary-foreground border-primary font-bold shadow-xs ring-2 ring-primary/20"
 										: "bg-card text-muted-foreground border-border/80 hover:text-foreground hover:bg-muted/50"
 										}`}
-									title={isCompareMode ? "Exit comparison mode" : "Compare up to 3 visits (selected with previous & next by default, or any 3 visits)"}
+									title={isCompareMode ? "Exit comparison mode" : "Compare up to 3 visits"}
 								>
 									<ArrowLeftRight className="w-3.5 h-3.5" />
 									<span>Compare</span>
@@ -1092,47 +1078,26 @@ export function ObservationsView({
 						<div className="border-t border-border/80 bg-muted/10 px-4 pt-3 pb-2">
 							<div ref={scrubberContainerRef} className="flex items-center gap-2 overflow-x-auto pt-1 pb-3 box-scroll">
 								{scrubberVisits.map(({ visit: v, originalIndex: vIdx }) => {
-									const isSelected = vIdx === inspectorVisitIndex;
+									const isSelected = !isCompareMode && vIdx === inspectorVisitIndex;
 									const isBaseline = vIdx === 0;
 									const isLatest = vIdx === visits.length - 1;
 									const isMilestone = milestoneVisitIndices.includes(vIdx);
 
-									// Compare Mode eligibility: any visit can be selected (up to 3 visits total)
-									const offset = vIdx - inspectorVisitIndex;
+									// Compare Mode: user can freely pick up to any 3 visits
 									const isCompareTarget = isCompareMode && validCompareIndices.includes(vIdx);
-
-									const offsetTag = isBaseline && !isSelected
-										? "Initial"
-										: offset > 0
-											? `+${offset}`
-											: `${offset}`;
 
 									return (
 										<button
 											key={v.d || vIdx}
-											ref={isSelected ? selectedScrubberRef : null}
+											ref={vIdx === inspectorVisitIndex ? selectedScrubberRef : null}
 											onClick={() => {
 												if (isCompareMode) {
-													if (isSelected) {
-														// Clicking the base visit unselects comparison targets (show single visit)
-														setCompareVisitIndices([]);
-													} else if (isCompareTarget) {
-														// Clicking already selected comparison target unselects it
+													if (isCompareTarget) {
 														setCompareVisitIndices((prev) => prev.filter((idx) => idx !== vIdx));
 													} else {
-														// Add this visit as comparison target (up to 2 other visits, 3 total)
 														setCompareVisitIndices((prev) => {
-															const filtered = prev.filter((idx) => idx !== inspectorVisitIndex && idx !== vIdx);
-															if (filtered.length < 2) return [...filtered, vIdx];
-															// Prefer replacing a visit on the same side (before/after) of the selected visit
-															const isBefore = vIdx < inspectorVisitIndex;
-															const sameSideIdx = filtered.findIndex((idx) =>
-																isBefore ? idx < inspectorVisitIndex : idx > inspectorVisitIndex
-															);
-															if (sameSideIdx !== -1) {
-																return filtered.map((idx, i) => (i === sameSideIdx ? vIdx : idx));
-															}
-															return [...filtered.slice(-1), vIdx];
+															const filtered = prev.filter((idx) => idx !== vIdx);
+															return filtered.length >= 3 ? [...filtered.slice(-2), vIdx] : [...filtered, vIdx];
 														});
 													}
 												} else {
@@ -1149,11 +1114,11 @@ export function ObservationsView({
 												}`}
 											title={
 												isCompareTarget
-													? `Comparing with Visit ${vIdx + 1} (Click to unselect)`
+													? `Selected for comparison: Visit ${vIdx + 1} (Click to unselect)`
 													: isSelected
 														? `Selected Visit (Visit ${vIdx + 1})`
 														: isCompareMode
-															? `Click to compare Visit ${vIdx + 1} (${offsetTag}) with Visit ${inspectorVisitIndex + 1} (up to 3 visits total)`
+															? `Click to select Visit ${vIdx + 1} for comparison (up to 3 visits)`
 															: `Select Visit ${vIdx + 1}`
 											}
 										>
@@ -1167,7 +1132,7 @@ export function ObservationsView({
 													</span>
 												) : isSelected ? (
 													<span className="text-primary-foreground font-bold text-[13px]">
-														{isCompareMode ? "Selected" : isLatest ? "Latest" : isBaseline ? "Initial" : `#${vIdx + 1}`}
+														{isLatest ? "Latest" : isBaseline ? "Initial" : `#${vIdx + 1}`}
 													</span>
 												) : isCompareMode ? (
 													<span className="font-bold text-primary text-[13px]">
@@ -1207,20 +1172,24 @@ export function ObservationsView({
 												</span>
 											))}
 										</span>
+									) : validCompareIndices.length === 1 ? (
+										<span className="leading-snug">
+											<strong>Compare Mode Active:</strong> Selected <strong>Visit {validCompareIndices[0] + 1}</strong> ({formatVisitDate(visits[validCompareIndices[0]]?.d || "")}). Click 1 or 2 more visits above to compare.
+										</span>
 									) : (
 										<span className="leading-snug">
-											<strong>Compare Mode Active:</strong> Showing <strong>Visit {inspectorVisitIndex + 1}</strong> ({formatVisitDate(inspectedVisit?.d || "")}). Click up to 2 enabled visits above to compare.
+											<strong>Compare Mode Active:</strong> Click up to 3 visits above to compare.
 										</span>
 									)}
 								</div>
 								<div className="flex items-center gap-2">
-									{isComparing && (
+									{validCompareIndices.length > 0 && (
 										<button
 											type="button"
 											onClick={() => setCompareVisitIndices([])}
 											className="text-xs font-semibold text-primary hover:underline px-2.5 py-1 rounded-md hover:bg-primary/10 transition-colors"
 										>
-											Clear Comparison (Single Visit)
+											Clear Selection
 										</button>
 									)}
 									<button

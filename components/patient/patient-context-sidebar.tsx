@@ -261,11 +261,11 @@ export function PatientContextSidebar({
 							<span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
 								PATIENT CONTEXT
 							</span>
-							{showLiveBadge && (
+							{/* {showLiveBadge && (
 								<span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#1176bc] bg-[#1176bc]/10 px-1.5 py-0.2 rounded-full animate-pulse">
-									Streaming
+									Live
 								</span>
-							)}
+							)} */}
 						</div>
 						<div className="text-[15px] font-black text-[#0f2d4a] dark:text-slate-100 tracking-tight leading-tight">
 							Clinical Status &amp; Course
@@ -299,7 +299,7 @@ export function PatientContextSidebar({
 				{!hasAnyData ? (
 					<div className="text-xs text-muted-foreground px-4 py-6 text-center">
 						{isStreaming
-							? "Streaming clinical summary..."
+							? "Loading clinical summary..."
 							: "No clinical summary or notes recorded for this patient."}
 					</div>
 				) : (
@@ -309,7 +309,7 @@ export function PatientContextSidebar({
 							<div className="pb-4 space-y-2">
 								<div className="flex items-center gap-2 text-xs font-semibold text-[#1176bc]">
 									<span className="w-2 h-2 rounded-full bg-[#1176bc] animate-ping" />
-									<span>Streaming clinical summary...</span>
+									<span>Loading clinical summary...</span>
 								</div>
 								<div className="space-y-1.5 animate-pulse">
 									<div className="h-3 bg-slate-200/80 dark:bg-slate-800 rounded w-3/4" />

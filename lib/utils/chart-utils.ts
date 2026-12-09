@@ -66,7 +66,7 @@ export function extractCMTFromText(text: string): {
 		if (!val) return null;
 		const numericStr = val.replace(/[^0-9]/g, "");
 		const numeric = parseInt(numericStr, 10);
-		if (isNaN(numeric) || numeric < 0 || numeric > 1500) {
+		if (isNaN(numeric) || numeric < 50 || numeric > 1500) {
 			return null;
 		}
 		return numeric;

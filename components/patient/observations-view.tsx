@@ -572,13 +572,17 @@ export function ObservationsView({
 			const leVi = (visit.vi as any).le;
 			if (reVi) {
 				const va = reVi.va || reVi.ucva || "—";
-				const iop = reVi.iop || reVi.t;
-				parts.push(`RE: VA ${va}${iop ? `, IOP ${iop} mmHg` : ""}`);
+				const rawIop = reVi.iop || reVi.t;
+				const parsedIop = rawIop != null ? parseFloat(String(rawIop)) : NaN;
+				const validIop = !isNaN(parsedIop) && parsedIop <= 100 ? rawIop : null;
+				parts.push(`RE: VA ${va}${validIop ? `, IOP ${validIop} mmHg` : ""}`);
 			}
 			if (leVi) {
 				const va = leVi.va || leVi.ucva || "—";
-				const iop = leVi.iop || leVi.t;
-				parts.push(`LE: VA ${va}${iop ? `, IOP ${iop} mmHg` : ""}`);
+				const rawIop = leVi.iop || leVi.t;
+				const parsedIop = rawIop != null ? parseFloat(String(rawIop)) : NaN;
+				const validIop = !isNaN(parsedIop) && parsedIop <= 100 ? rawIop : null;
+				parts.push(`LE: VA ${va}${validIop ? `, IOP ${validIop} mmHg` : ""}`);
 			}
 			if ((visit.vi as any).rem?.rr) {
 				parts.push((visit.vi as any).rem.rr);

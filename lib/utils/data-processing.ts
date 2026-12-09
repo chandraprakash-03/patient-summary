@@ -1013,13 +1013,13 @@ function parseIOPFromRaw(valStr?: string, methodStr?: string): number | null {
 	);
 	if (applanationIdx !== -1 && tokens[applanationIdx]) {
 		const num = parseFloat(tokens[applanationIdx]);
-		if (!isNaN(num) && num >= 4 && num <= 80) return num;
+		if (!isNaN(num) && num >= 4 && num <= 100) return num;
 	}
 
-	// Otherwise find first valid non-zero physiological IOP reading (4 to 80 mmHg)
+	// Otherwise find first valid non-zero physiological IOP reading (4 to 100 mmHg)
 	for (const token of tokens) {
 		const num = parseFloat(token);
-		if (!isNaN(num) && num >= 4 && num <= 80) {
+		if (!isNaN(num) && num >= 4 && num <= 100) {
 			return num;
 		}
 	}
@@ -1421,12 +1421,12 @@ export function getLineChartData(
 				const iopStr = visit.inv.iop[idx];
 				if (iopStr && iopStr !== "Not Measurable") {
 					const parsed = parseFloat(iopStr);
-					if (!isNaN(parsed) && parsed > 0 && parsed <= 80) iopValue = parsed;
+					if (!isNaN(parsed) && parsed > 0 && parsed <= 100) iopValue = parsed;
 				}
 			} else if (typeof visit.inv.iop === "string") {
 				if (visit.inv.iop !== "Not Measurable") {
 					const parsed = parseFloat(visit.inv.iop);
-					if (!isNaN(parsed) && parsed > 0 && parsed <= 80) iopValue = parsed;
+					if (!isNaN(parsed) && parsed > 0 && parsed <= 100) iopValue = parsed;
 				}
 			}
 		}
@@ -1435,7 +1435,7 @@ export function getLineChartData(
 			iopValue !== null &&
 			!isNaN(iopValue) &&
 			iopValue > 0 &&
-			iopValue <= 80
+			iopValue <= 100
 		) {
 			iopData.push({ x: date, y: iopValue });
 		}
@@ -1451,7 +1451,7 @@ export function getLineChartData(
 					: eyeIndex === 1
 					? cmtValues.LE
 					: cmtValues.RE || cmtValues.LE;
-			if (cmtValue !== null && cmtValue > 0 && cmtValue <= 1500) {
+			if (cmtValue !== null && cmtValue >= 50 && cmtValue <= 1500) {
 				cmtData.push({ x: date, y: cmtValue });
 			}
 		}

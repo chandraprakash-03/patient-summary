@@ -208,17 +208,17 @@ function MetricEyeTrack({
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
-				<div className="flex items-center justify-between gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-[#f7fbff] cursor-pointer">
+				<div className="flex items-center justify-between gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-[#f7fbff] dark:hover:bg-slate-700/60 cursor-pointer">
 					{/* Eye Laterality Tag & Formatted Value */}
 					<div className="flex items-center gap-1.5 min-w-0">
-						<span className={`text-xs font-bold tracking-tight shrink-0 ${isRE ? "text-[#0089df]" : "text-[#6828ee]"}`}>
+						<span className={`text-xs font-bold tracking-tight shrink-0 ${isRE ? "text-[#0089df] dark:text-sky-400" : "text-[#6828ee] dark:text-purple-400"}`}>
 							{eye}
 						</span>
 						<span
 							className={`font-bold text-xs truncate ${isAbnormal ? "text-[#b45a62] dark:text-rose-400" : "text-[#0a315c] dark:text-slate-100"}`}
 						>
 							{value}
-								{unit && <span className="text-xs font-semibold text-[#537397] ml-1">{unit}</span>}
+								{unit && <span className="text-xs font-semibold text-[#537397] dark:text-slate-400 ml-1">{unit}</span>}
 						</span>
 					</div>
 
@@ -583,77 +583,29 @@ export function ClinicalStatusMatrix({
 						</span>
 
 						<div className="inline-flex shrink-0 items-center gap-1">
-							<button
-								data-no-hover
-								onClick={() => setFilterPreset("recent5")}
-								className={`h-[30px] rounded-lg border px-3 text-[11px] font-semibold transition-colors flex items-center justify-center ${
-									filterPreset === "recent5"
-										? "border-[#71caff] bg-[#dff3ff] text-[#0078bd]"
-										: "border-[#d8e4ef] bg-white text-[#51708f] hover:border-[#a8cdec] hover:bg-[#f4f9fd]"
-								}`}
-							>
-								Recent (5)
-							</button>
-
-							<button
-								data-no-hover
-								onClick={() => setFilterPreset("recent10")}
-								className={`h-[30px] rounded-lg border px-3 text-[11px] font-semibold transition-colors flex items-center justify-center ${
-									filterPreset === "recent10"
-										? "border-[#71caff] bg-[#dff3ff] text-[#0078bd]"
-										: "border-[#d8e4ef] bg-white text-[#51708f] hover:border-[#a8cdec] hover:bg-[#f4f9fd]"
-								}`}
-							>
-								Recent (10)
-							</button>
-
-							<button
-								data-no-hover
-								onClick={() => setFilterPreset("1year")}
-								className={`h-[30px] rounded-lg border px-3 text-[11px] font-semibold transition-colors flex items-center justify-center ${
-									filterPreset === "1year"
-										? "border-[#71caff] bg-[#dff3ff] text-[#0078bd]"
-										: "border-[#d8e4ef] bg-white text-[#51708f] hover:border-[#a8cdec] hover:bg-[#f4f9fd]"
-								}`}
-							>
-								Past 1 Year ({pastYearCount})
-							</button>
-
-							<button
-								data-no-hover
-								onClick={() => setFilterPreset("procedures")}
-								className={`h-[30px] rounded-lg border px-3 text-[11px] font-semibold transition-colors flex items-center justify-center ${
-									filterPreset === "procedures"
-										? "border-[#71caff] bg-[#dff3ff] text-[#0078bd]"
-										: "border-[#d8e4ef] bg-white text-[#51708f] hover:border-[#a8cdec] hover:bg-[#f4f9fd]"
-								}`}
-							>
-								Procedures ({proceduresCount})
-							</button>
-
-							<button
-								data-no-hover
-								onClick={() => setFilterPreset("alerts")}
-								className={`h-[30px] rounded-lg border px-3 text-[11px] font-semibold transition-colors flex items-center justify-center ${
-									filterPreset === "alerts"
-										? "border-[#71caff] bg-[#dff3ff] text-[#0078bd]"
-										: "border-[#d8e4ef] bg-white text-[#51708f] hover:border-[#a8cdec] hover:bg-[#f4f9fd]"
-								}`}
-							>
-								Alerts ({alertsCount})
-							</button>
-
-							<button
-								data-no-hover
-								onClick={() => setFilterPreset("all")}
-								className={`h-[30px] rounded-lg border px-3 text-[11px] font-semibold transition-colors flex items-center justify-center ${
-									filterPreset === "all"
-										? "border-[#71caff] bg-[#dff3ff] text-[#0078bd]"
-										: "border-[#d8e4ef] bg-white text-[#51708f] hover:border-[#a8cdec] hover:bg-[#f4f9fd]"
-								}`}
-							>
-								All ({allDatePoints.length})
-							</button>
+							{(
+								[
+									{ id: "recent5", label: "Recent (5)" },
+									{ id: "recent10", label: "Recent (10)" },
+									{ id: "1year", label: `Past 1 Year (${pastYearCount})` },
+									{ id: "procedures", label: `Procedures (${proceduresCount})` },
+									{ id: "alerts", label: `Alerts (${alertsCount})` },
+									{ id: "all", label: `All (${allDatePoints.length})` },
+								] as const
+							).map((preset) => (
+								<button
+									key={preset.id}
+									data-no-hover
+									onClick={() => setFilterPreset(preset.id)}
+									className={`h-[30px] rounded-lg border px-3 text-[11px] font-semibold transition-colors flex items-center justify-center ${
+										filterPreset === preset.id
+											? "border-[#71caff] bg-[#dff3ff] text-[#0078bd] dark:border-sky-700 dark:bg-sky-950/70 dark:text-sky-300"
+											: "border-[#d8e4ef] bg-white text-[#51708f] hover:border-[#a8cdec] hover:bg-[#f4f9fd] dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+									}`}
+								>
+									{preset.label}
+								</button>
+							))}
 						</div>
 					</div>
 
@@ -665,10 +617,10 @@ export function ClinicalStatusMatrix({
 							onClick={() =>
 								setSortOrder(sortOrder === "oldestFirst" ? "newestFirst" : "oldestFirst")
 							}
-							className="flex h-[30px] items-center gap-1.5 rounded-lg border border-[#d8e4ef] bg-white px-3 text-[11px] font-semibold text-[#51708f] transition-colors hover:border-[#a8cdec] hover:bg-[#f4f9fd]"
+							className="flex h-[30px] items-center gap-1.5 rounded-lg border border-[#d8e4ef] bg-white px-3 text-[11px] font-semibold text-[#51708f] transition-colors hover:border-[#a8cdec] hover:bg-[#f4f9fd] dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800"
 							title="Toggle chronological direction"
 						>
-							<ArrowUpDown className="w-3.5 h-3.5 text-[#6683a2]" />
+							<ArrowUpDown className="w-3.5 h-3.5 text-[#6683a2] dark:text-slate-400" />
 							<span>{sortOrder === "oldestFirst" ? "Oldest → Newest" : "Newest → Oldest"}</span>
 						</button>
 
@@ -679,12 +631,12 @@ export function ClinicalStatusMatrix({
 								onClick={() => setLayout("matrix")}
 								className={`flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[11px] font-semibold transition-colors ${
 									layout === "matrix"
-										? "border border-[#e1e9f2] bg-white text-[#0078bd] shadow-[0_1px_2px_rgba(28,54,81,0.08)]"
-										: "border border-transparent text-[#6c84a2] hover:bg-white/80"
+										? "border border-[#e1e9f2] bg-white text-[#0078bd] shadow-[0_1px_2px_rgba(28,54,81,0.08)] dark:border-slate-600 dark:bg-slate-700 dark:text-sky-300"
+										: "border border-transparent text-[#6c84a2] hover:bg-white/80 dark:text-slate-400 dark:hover:bg-slate-700/60"
 								}`}
 								title="Status Grid View"
 							>
-								<LayoutGrid className={`w-3.5 h-3.5 ${layout === "matrix" ? "text-[#0078bd]" : "text-[#6c84a2]"}`} />
+								<LayoutGrid className={`w-3.5 h-3.5 ${layout === "matrix" ? "text-[#0078bd] dark:text-sky-300" : "text-[#6c84a2] dark:text-slate-400"}`} />
 								<span className="hidden sm:inline">Grid</span>
 							</button>
 
@@ -693,12 +645,12 @@ export function ClinicalStatusMatrix({
 								onClick={() => setLayout("milestones")}
 								className={`flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[11px] font-semibold transition-colors ${
 									layout === "milestones"
-										? "border border-[#e1e9f2] bg-white text-[#0078bd] shadow-[0_1px_2px_rgba(28,54,81,0.08)]"
-										: "border border-transparent text-[#6c84a2] hover:bg-white/80"
+										? "border border-[#e1e9f2] bg-white text-[#0078bd] shadow-[0_1px_2px_rgba(28,54,81,0.08)] dark:border-slate-600 dark:bg-slate-700 dark:text-sky-300"
+										: "border border-transparent text-[#6c84a2] hover:bg-white/80 dark:text-slate-400 dark:hover:bg-slate-700/60"
 								}`}
 								title="Milestones Summary View"
 							>
-								<Milestone className={`w-3.5 h-3.5 ${layout === "milestones" ? "text-[#0078bd]" : "text-[#6c84a2]"}`} />
+								<Milestone className={`w-3.5 h-3.5 ${layout === "milestones" ? "text-[#0078bd] dark:text-sky-300" : "text-[#6c84a2] dark:text-slate-400"}`} />
 								<span className="hidden sm:inline">Milestones</span>
 							</button>
 						</div>
@@ -816,19 +768,19 @@ export function ClinicalStatusMatrix({
 
 				{/* BILATERAL STATUS MATRIX TABLE */}
 				{layout === "matrix" && (
-					<div className="w-full flex-1 min-h-0 overflow-auto bg-white box-scroll">
+					<div className="w-full flex-1 min-h-0 overflow-auto bg-white dark:bg-slate-900 box-scroll">
 						<table className="w-full border-collapse text-left min-w-[700px]">
 							<thead>
-								<tr className="sticky top-0 z-30 border-b border-[#dbe5ef] bg-[#f7f9fc]">
+								<tr className="sticky top-0 z-30 border-b border-[#dbe5ef] bg-[#f7f9fc] dark:border-slate-700 dark:bg-slate-800/95">
 									{/* Sticky Parameter Column Header */}
-									<th className="sticky left-0 z-30 w-[220px] min-w-[220px] px-4 py-3 text-xs font-semibold bg-[#f7f9fc] dark:bg-slate-800 border-b border-r border-[#dbe5ef]">
+									<th className="sticky left-0 z-30 w-[220px] min-w-[220px] px-4 py-3 text-xs font-semibold bg-[#f7f9fc] dark:bg-slate-800 border-b border-r border-[#dbe5ef] dark:border-slate-700">
 										<div className="flex items-center gap-2.5">
-											<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] flex items-center justify-center shrink-0">
+											<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] dark:bg-sky-950/70 dark:text-sky-400 flex items-center justify-center shrink-0">
 												<Layers className="w-4 h-4 stroke-[2]" />
 											</div>
 											<div className="flex flex-col min-w-0">
-												<span className="text-[13px] font-bold text-[#0b2d55] tracking-tight">Parameters</span>
-												<span className="text-[11px] font-medium text-[#6380a4]">Bilateral eye metrics</span>
+												<span className="text-[13px] font-bold text-[#0b2d55] dark:text-slate-100 tracking-tight">Parameters</span>
+												<span className="text-[11px] font-medium text-[#6380a4] dark:text-slate-400">Bilateral eye metrics</span>
 											</div>
 										</div>
 									</th>
@@ -840,15 +792,15 @@ export function ClinicalStatusMatrix({
 										return (
 											<th
 												key={col.date}
-												className="min-w-[145px] border-r border-[#dbe5ef] px-3 py-3 text-center last:border-r-0"
+												className="min-w-[145px] border-r border-[#dbe5ef] dark:border-slate-700 px-3 py-3 text-center last:border-r-0"
 											>
 												<div className="flex flex-col items-center justify-center gap-0.5">
-													<span className="text-xs font-bold text-[#0b2d55]">
+													<span className="text-xs font-bold text-[#0b2d55] dark:text-slate-100">
 														{format(parseISO(col.date), "dd MMM yyyy")}
 													</span>
 													<div className="flex items-center gap-1.5 text-xs">
-														<span className="font-medium text-[#8298b6]">#{originalIndex + 1}</span>
-														<span className={`inline-block h-1.5 w-1.5 rounded-full ${col.hasAlert ? "bg-[#f5a623]" : "bg-[#c7d5e5]"}`} title={col.hasAlert ? "Borderline or notable findings on this date" : "Recorded visit"} />
+														<span className="font-medium text-[#8298b6] dark:text-slate-400">#{originalIndex + 1}</span>
+														<span className={`inline-block h-1.5 w-1.5 rounded-full ${col.hasAlert ? "bg-[#f5a623]" : "bg-[#c7d5e5] dark:bg-slate-600"}`} title={col.hasAlert ? "Borderline or notable findings on this date" : "Recorded visit"} />
 													</div>
 												</div>
 											</th>
@@ -860,17 +812,17 @@ export function ClinicalStatusMatrix({
 							<tbody>
 								{/* 1. PROCEDURES ROW */}
 								{showProcedures && (
-									<tr className="border-b border-[#dbe5ef] hover:bg-[#fbfdff] transition-colors">
-										<td className="sticky left-0 z-20 bg-white px-4 py-3.5 dark:bg-slate-900 border-b border-r border-[#dbe5ef]">
+									<tr className="border-b border-[#dbe5ef] hover:bg-[#fbfdff] dark:border-slate-800 dark:hover:bg-slate-800/40 transition-colors">
+										<td className="sticky left-0 z-20 bg-white px-4 py-3.5 dark:bg-slate-900 border-b border-r border-[#dbe5ef] dark:border-slate-700">
 											<div className="flex items-center gap-3">
-												<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] flex items-center justify-center shrink-0">
+												<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] dark:bg-sky-950/70 dark:text-sky-400 flex items-center justify-center shrink-0">
 													<Syringe className="w-4 h-4 stroke-[2.2]" />
 												</div>
 												<div className="flex flex-col min-w-0">
-													<span className="text-[13px] font-bold text-[#0b2d55] leading-tight">
+													<span className="text-[13px] font-bold text-[#0b2d55] dark:text-slate-100 leading-tight">
 														Procedures
 													</span>
-													<span className="text-[11px] font-medium text-[#6380a4] mt-0.5">
+													<span className="text-[11px] font-medium text-[#6380a4] dark:text-slate-400 mt-0.5">
 														Injections & Surgery
 													</span>
 												</div>
@@ -881,7 +833,7 @@ export function ClinicalStatusMatrix({
 											return (
 												<td
 													key={`proc-${col.date}`}
-													className="border-r border-[#dbe5ef] px-2.5 py-2.5 text-center align-middle last:border-r-0"
+													className="border-r border-[#dbe5ef] dark:border-slate-800 px-2.5 py-2.5 text-center align-middle last:border-r-0"
 												>
 													{procs.length > 0 ? (
 														<div className="flex flex-col gap-1.5 items-center justify-center max-w-[155px] mx-auto">
@@ -896,13 +848,13 @@ export function ClinicalStatusMatrix({
 																			<button
 																				type="button"
 																				onClick={() => onProcedureClick?.(col.date)}
-																				className="w-full inline-flex items-center gap-1.5 rounded-md bg-[#f6f8fb] px-2.5 py-1.5 text-xs font-medium text-[#0b2d55] transition-colors hover:bg-[#eef3f8] cursor-pointer dark:bg-slate-800 text-left"
+																				className="w-full inline-flex items-center gap-1.5 rounded-md bg-[#f6f8fb] px-2.5 py-1.5 text-xs font-medium text-[#0b2d55] transition-colors hover:bg-[#eef3f8] cursor-pointer dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700/80 text-left"
 																			>
-																				<span className={`text-xs font-bold ${isRE ? "text-[#0089df]" : isLE ? "text-[#6828ee]" : "text-[#738aa6]"}`}>
+																				<span className={`text-xs font-bold ${isRE ? "text-[#0089df] dark:text-sky-400" : isLE ? "text-[#6828ee] dark:text-purple-400" : "text-[#738aa6] dark:text-slate-400"}`}>
 																					{proc.eyeTag}:
 																				</span>
-																				<IconComponent className="w-3.5 h-3.5 text-[#6f89a7] shrink-0" />
-																				<span className="truncate text-xs text-[#0b2d55] font-semibold">
+																				<IconComponent className="w-3.5 h-3.5 text-[#6f89a7] dark:text-slate-400 shrink-0" />
+																				<span className="truncate text-xs text-[#0b2d55] dark:text-slate-100 font-semibold">
 																					{proc.name}
 																				</span>
 																			</button>
@@ -934,17 +886,17 @@ export function ClinicalStatusMatrix({
 
 								{/* 2. VISUAL ACUITY (BCVA) ROW */}
 								{showVA && (
-									<tr className="border-b border-[#dbe5ef] hover:bg-[#fbfdff] transition-colors">
-										<td className="sticky left-0 z-20 bg-white px-4 py-3.5 dark:bg-slate-900 border-b border-r border-[#dbe5ef]">
+									<tr className="border-b border-[#dbe5ef] hover:bg-[#fbfdff] dark:border-slate-800 dark:hover:bg-slate-800/40 transition-colors">
+										<td className="sticky left-0 z-20 bg-white px-4 py-3.5 dark:bg-slate-900 border-b border-r border-[#dbe5ef] dark:border-slate-700">
 											<div className="flex items-center gap-3">
-												<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] flex items-center justify-center shrink-0">
+												<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] dark:bg-sky-950/70 dark:text-sky-400 flex items-center justify-center shrink-0">
 													<Eye className="w-4 h-4 stroke-[2.2]" />
 												</div>
 												<div className="flex flex-col min-w-0">
-													<span className="text-[13px] font-bold text-[#0b2d55] leading-tight">
+													<span className="text-[13px] font-bold text-[#0b2d55] dark:text-slate-100 leading-tight">
 														Visual Acuity (BCVA)
 													</span>
-													<span className="text-[11px] font-medium text-[#6380a4] mt-0.5">
+													<span className="text-[11px] font-medium text-[#6380a4] dark:text-slate-400 mt-0.5">
 														Distance & Near Vision
 													</span>
 												</div>
@@ -955,10 +907,10 @@ export function ClinicalStatusMatrix({
 											return (
 												<td
 													key={`va-${col.date}`}
-													className="border-r border-[#dbe5ef] px-2.5 py-2.5 text-center align-middle last:border-r-0"
+													className="border-r border-[#dbe5ef] dark:border-slate-800 px-2.5 py-2.5 text-center align-middle last:border-r-0"
 												>
 													{hasAnyVA ? (
-														<div className="mx-auto flex w-full max-w-[155px] flex-col gap-1 rounded-lg border border-[#b7d0e7] bg-white p-1.5 shadow-[0_1px_2px_rgba(36,83,121,0.05)]">
+														<div className="mx-auto flex w-full max-w-[155px] flex-col gap-1 rounded-lg border border-[#b7d0e7] bg-white p-1.5 shadow-[0_1px_2px_rgba(36,83,121,0.05)] dark:border-slate-700 dark:bg-slate-800/80">
 															{/* RE Track */}
 															<MetricEyeTrack
 																eye="RE"
@@ -970,7 +922,7 @@ export function ClinicalStatusMatrix({
 															/>
 
 															{/* Hairline Separator */}
-															<div className="h-px w-full bg-[#deebf5]" />
+															<div className="h-px w-full bg-[#deebf5] dark:bg-slate-700" />
 
 															{/* LE Track */}
 															<MetricEyeTrack
@@ -993,17 +945,17 @@ export function ClinicalStatusMatrix({
 
 								{/* 3. INTRAOCULAR PRESSURE (IOP) ROW */}
 								{showIOP && (
-									<tr className="border-b border-[#dbe5ef] hover:bg-[#fbfdff] transition-colors">
-										<td className="sticky left-0 z-20 bg-white px-4 py-3.5 dark:bg-slate-900 border-b border-r border-[#dbe5ef]">
+									<tr className="border-b border-[#dbe5ef] hover:bg-[#fbfdff] dark:border-slate-800 dark:hover:bg-slate-800/40 transition-colors">
+										<td className="sticky left-0 z-20 bg-white px-4 py-3.5 dark:bg-slate-900 border-b border-r border-[#dbe5ef] dark:border-slate-700">
 											<div className="flex items-center gap-3">
-												<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] flex items-center justify-center shrink-0">
+												<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] dark:bg-sky-950/70 dark:text-sky-400 flex items-center justify-center shrink-0">
 													<Droplets className="w-4 h-4 stroke-[2.2]" />
 												</div>
 												<div className="flex flex-col min-w-0">
-													<span className="text-[13px] font-bold text-[#0b2d55] leading-tight">
+													<span className="text-[13px] font-bold text-[#0b2d55] dark:text-slate-100 leading-tight">
 														Intraocular Pressure (IOP)
 													</span>
-													<span className="text-[11px] font-medium text-[#6380a4] mt-0.5">
+													<span className="text-[11px] font-medium text-[#6380a4] dark:text-slate-400 mt-0.5">
 														Tonometry (mmHg)
 													</span>
 												</div>
@@ -1014,10 +966,10 @@ export function ClinicalStatusMatrix({
 											return (
 												<td
 													key={`iop-${col.date}`}
-													className="border-r border-[#dbe5ef] px-2.5 py-2.5 text-center align-middle last:border-r-0"
+													className="border-r border-[#dbe5ef] dark:border-slate-800 px-2.5 py-2.5 text-center align-middle last:border-r-0"
 												>
 													{hasAnyIOP ? (
-														<div className="mx-auto flex w-full max-w-[155px] flex-col gap-1 rounded-lg border border-[#b7d0e7] bg-white p-1.5 shadow-[0_1px_2px_rgba(36,83,121,0.05)]">
+														<div className="mx-auto flex w-full max-w-[155px] flex-col gap-1 rounded-lg border border-[#b7d0e7] bg-white p-1.5 shadow-[0_1px_2px_rgba(36,83,121,0.05)] dark:border-slate-700 dark:bg-slate-800/80">
 															{/* RE Track */}
 															<MetricEyeTrack
 																eye="RE"
@@ -1030,7 +982,7 @@ export function ClinicalStatusMatrix({
 															/>
 
 															{/* Hairline Separator */}
-															<div className="h-px w-full bg-[#deebf5]" />
+															<div className="h-px w-full bg-[#deebf5] dark:bg-slate-700" />
 
 															{/* LE Track */}
 															<MetricEyeTrack
@@ -1054,17 +1006,17 @@ export function ClinicalStatusMatrix({
 
 								{/* 4. CENTRAL MACULAR THICKNESS (CMT) ROW */}
 								{showCMT && (
-									<tr className="border-b border-[#dbe5ef] hover:bg-[#fbfdff] transition-colors">
-										<td className="sticky left-0 z-20 bg-white px-4 py-3.5 dark:bg-slate-900 border-b border-r border-[#dbe5ef]">
+									<tr className="border-b border-[#dbe5ef] hover:bg-[#fbfdff] dark:border-slate-800 dark:hover:bg-slate-800/40 transition-colors">
+										<td className="sticky left-0 z-20 bg-white px-4 py-3.5 dark:bg-slate-900 border-b border-r border-[#dbe5ef] dark:border-slate-700">
 											<div className="flex items-center gap-3">
-												<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] flex items-center justify-center shrink-0">
+												<div className="w-8 h-8 rounded-lg bg-[#eaf7ff] text-[#0089df] dark:bg-sky-950/70 dark:text-sky-400 flex items-center justify-center shrink-0">
 													<ScanLine className="w-4 h-4 stroke-[2.2]" />
 												</div>
 												<div className="flex flex-col min-w-0">
-													<span className="text-[13px] font-bold text-[#0b2d55] leading-tight">
+													<span className="text-[13px] font-bold text-[#0b2d55] dark:text-slate-100 leading-tight">
 														Central Macula (CMT)
 													</span>
-													<span className="text-[11px] font-medium text-[#6380a4] mt-0.5">
+													<span className="text-[11px] font-medium text-[#6380a4] dark:text-slate-400 mt-0.5">
 														OCT Thickness (µm)
 													</span>
 												</div>
@@ -1075,10 +1027,10 @@ export function ClinicalStatusMatrix({
 											return (
 												<td
 													key={`cmt-${col.date}`}
-													className="border-r border-[#dbe5ef] px-2.5 py-2.5 text-center align-middle last:border-r-0"
+													className="border-r border-[#dbe5ef] dark:border-slate-800 px-2.5 py-2.5 text-center align-middle last:border-r-0"
 												>
 													{hasAnyCMT ? (
-														<div className="mx-auto flex w-full max-w-[155px] flex-col gap-1 rounded-lg border border-[#b7d0e7] bg-white p-1.5 shadow-[0_1px_2px_rgba(36,83,121,0.05)]">
+														<div className="mx-auto flex w-full max-w-[155px] flex-col gap-1 rounded-lg border border-[#b7d0e7] bg-white p-1.5 shadow-[0_1px_2px_rgba(36,83,121,0.05)] dark:border-slate-700 dark:bg-slate-800/80">
 															{/* RE Track */}
 															<MetricEyeTrack
 																eye="RE"
@@ -1091,7 +1043,7 @@ export function ClinicalStatusMatrix({
 															/>
 
 															{/* Hairline Separator */}
-															<div className="h-px w-full bg-[#deebf5]" />
+															<div className="h-px w-full bg-[#deebf5] dark:bg-slate-700" />
 
 															{/* LE Track */}
 															<MetricEyeTrack

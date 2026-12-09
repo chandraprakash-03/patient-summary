@@ -455,13 +455,13 @@ export default function PatientDetailPage() {
 				showPatientInfo
 				patientUID={uid}
 				mrNo={computedData.mrno}
-				patientName={patientData.p.name ?? "Deepakpandi N"}
+				patientName={patientData.p.name ?? ""}
 				ageSex={
 					[
 						patientData.p.age !== undefined && patientData.p.age !== ""
 							? `${patientData.p.age}Y`
-							: "34Y",
-						patientData.p.sex ?? "M",
+							: "",
+						patientData.p.sex ?? "",
 					]
 						.filter(Boolean)
 						.join("/")

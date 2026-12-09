@@ -121,7 +121,7 @@ export function ClinicalMetricsView({
 							<button
 								data-no-hover
 								onClick={() => setViewMode("matrix")}
-								className={`flex h-8 items-center gap-2 rounded-[9px] px-3 text-xs font-semibold transition-colors ${viewMode === "matrix" ? "border border-[#e1e9f2] bg-white text-[#0077bc] shadow-[0_1px_2px_rgba(28,54,81,0.08)] dark:bg-slate-700" : "border border-transparent text-[#607795] hover:bg-white/70 dark:hover:bg-slate-700"}`}
+								className={`flex h-8 items-center gap-2 rounded-[9px] px-3 text-xs font-semibold transition-colors ${viewMode === "matrix" ? "border border-[#e1e9f2] bg-white text-[#0077bc] shadow-[0_1px_2px_rgba(28,54,81,0.08)] dark:border-slate-600 dark:bg-slate-700 dark:text-sky-300" : "border border-transparent text-[#607795] hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-700"}`}
 								title="Tabular status grid"
 							>
 								<Grid3X3 className="h-3.5 w-3.5" />
@@ -130,7 +130,7 @@ export function ClinicalMetricsView({
 							<button
 								data-no-hover
 								onClick={() => setViewMode("trend")}
-								className={`flex h-8 items-center gap-2 rounded-[9px] px-3 text-xs font-semibold transition-colors ${viewMode === "trend" ? "border border-[#e1e9f2] bg-white text-[#0077bc] shadow-[0_1px_2px_rgba(28,54,81,0.08)] dark:bg-slate-700" : "border border-transparent text-[#607795] hover:bg-white/70 dark:hover:bg-slate-700"}`}
+								className={`flex h-8 items-center gap-2 rounded-[9px] px-3 text-xs font-semibold transition-colors ${viewMode === "trend" ? "border border-[#e1e9f2] bg-white text-[#0077bc] shadow-[0_1px_2px_rgba(28,54,81,0.08)] dark:border-slate-600 dark:bg-slate-700 dark:text-sky-300" : "border border-transparent text-[#607795] hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-700"}`}
 								title="Trend curves"
 							>
 								<LineChartIcon className="h-3.5 w-3.5" />

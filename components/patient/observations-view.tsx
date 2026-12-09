@@ -1201,7 +1201,7 @@ export function ObservationsView({
 						{/* Compare Mode Active Banner / Guidance */}
 						{isCompareMode && (
 							<div className="px-3.5 py-2 bg-primary/10 border-t border-primary/20 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-								<div className="flex items-center gap-2 text-foreground">
+								<div className="flex items-center gap-2 text-foreground min-w-0">
 									<div className="w-5 h-5 rounded-md bg-primary/20 text-primary flex items-center justify-center font-bold shrink-0">
 										<ArrowLeftRight className="w-3 h-3" />
 									</div>
@@ -1434,15 +1434,15 @@ export function ObservationsView({
 								{/* Visit Clinical Records (Collapsible List Sections) */}
 								<div className="rounded-xl border border-border bg-card shadow-xs overflow-hidden">
 									<div className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-border flex flex-wrap items-center justify-between gap-3">
-										<div className="flex items-center gap-2.5 shrink-0">
+										<div className="flex items-center gap-2.5 min-w-0">
 											<div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
 												<FileText className="w-4 h-4" />
 											</div>
-											<div className="flex items-center gap-2 flex-wrap">
+											<div className="flex items-center gap-2 flex-wrap min-w-0">
 												<span className="text-xs font-bold text-foreground whitespace-nowrap">
 													Visit Clinical Records
 												</span>
-												<span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+												<span className="inline-flex flex-wrap items-center gap-1.5">
 													<span className="text-xs px-2.5 py-1 rounded-full font-bold bg-primary text-primary-foreground shadow-xs">
 														{isComparing ? `Comparing ${comparedVisitIndices.length} Visits` : `Viewing Visit #${inspectorVisitIndex + 1}`}
 													</span>
@@ -1691,16 +1691,18 @@ export function ObservationsView({
 
 											return (
 												<div key={eye} className="rounded-xl border border-border/80 bg-card overflow-hidden shadow-xs">
-													<div className="px-3.5 py-2.5 bg-muted/40 border-b border-border/70 flex items-center justify-between gap-2">
+													<div className="px-3.5 py-2.5 bg-muted/40 border-b border-border/70 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
 														<div className="flex items-center gap-2 min-w-0">
-															<span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+															<span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5 leading-snug">
 																<Circle className={`w-2 h-2 shrink-0 ${isRE ? "fill-primary text-primary" : "fill-muted-foreground/60 text-muted-foreground/60"}`} />
-																{isRE ? "Right Eye (RE)" : "Left Eye (LE)"} — {isComparing
-																	? `${comparisonShortTitle} Comparison`
-																	: `Visit ${inspectorVisitIndex + 1} Findings`}
+																<span>
+																	{isRE ? "Right Eye (RE)" : "Left Eye (LE)"} — {isComparing
+																		? `${comparisonShortTitle} Comparison`
+																		: `Visit ${inspectorVisitIndex + 1} Findings`}
+																</span>
 															</span>
 														</div>
-														<span className={`text-xs font-bold whitespace-nowrap shrink-0 ${isComparing ? "text-muted-foreground" : "px-2.5 py-1 rounded-md bg-primary text-primary-foreground shadow-xs"}`}>
+														<span className={`text-xs font-bold ${isComparing ? "text-muted-foreground break-words" : "whitespace-nowrap shrink-0 px-2.5 py-1 rounded-md bg-primary text-primary-foreground shadow-xs"}`}>
 															{isComparing
 																? comparisonHeaderDates
 																: `Visit ${inspectorVisitIndex + 1} (${inspectedVisit ? formatVisitDate(inspectedVisit.d) : ""})`}

@@ -31,7 +31,7 @@ export function AppHeader({ showPatientInfo, patientUID, mrNo, patientName, ageS
           <img
             src="/eyenotes-logo.png"
             alt="eyeNotes"
-            className="h-9 sm:h-10 w-auto object-contain transition-transform group-hover:scale-[1.02]"
+            className="h-9 sm:h-10 w-auto object-contain transition-transform group-hover:scale-[1.02] dark:invert dark:hue-rotate-180 dark:mix-blend-screen"
           />
         </Link>
 
@@ -41,10 +41,10 @@ export function AppHeader({ showPatientInfo, patientUID, mrNo, patientName, ageS
           {/* Patient chips — only on detail page */}
           {showPatientInfo && patientUID && (
             <div className="hidden md:flex items-center gap-2 text-[13px] bg-[#1176bc]/5 border border-[#1176bc]/20 rounded-md px-3 py-1.5 shadow-2xs">
-              <span className="font-semibold text-foreground">{patientName || "—"}</span>
+              {/* <span className="font-semibold text-foreground">{patientName}</span>
               <span className="h-3.5 w-px bg-border" />
-              <span className="text-black dark:text-white">{ageSex || "—"}</span>
-              <span className="h-3.5 w-px bg-border" />
+              <span className="text-black dark:text-white">{ageSex}</span>
+              <span className="h-3.5 w-px bg-border" /> */}
               <span className="text-black dark:text-white font-mono tracking-tight">UID: {patientUID}</span>
               {mrNo && (
                 <>
@@ -74,24 +74,24 @@ export function AppHeader({ showPatientInfo, patientUID, mrNo, patientName, ageS
           </button>
 
           {/* Apps grid */}
-          <button
+          {/* <button
             type="button"
             className="w-9 h-9 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
             title="Apps"
             aria-label="Apps"
           >
             <Grid3X3 className="w-4 h-4" />
-          </button>
+          </button> */}
 
           {/* User profile */}
-          <div className="flex items-center gap-2 pl-2 border-l border-border/70">
+          {/* <div className="flex items-center gap-2 pl-2 border-l border-border/70">
             <div className="w-8 h-8 rounded-full bg-[#1176bc]/10 text-[#1176bc] border border-[#1176bc]/20 flex items-center justify-center font-bold text-xs shrink-0 select-none">
               VB
             </div>
             <span className="hidden sm:inline text-[13px] font-semibold text-foreground tracking-tight select-none">
               Dr Vignesh B
             </span>
-          </div>
+          </div> */}
         </div>
       </div>
     </header>

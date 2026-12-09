@@ -988,7 +988,7 @@ export function ObservationsView({
 										? "bg-primary text-primary-foreground border-primary font-bold shadow-xs ring-2 ring-primary/20"
 										: "bg-card text-muted-foreground border-border/80 hover:text-foreground hover:bg-muted/50"
 										}`}
-									title={isCompareMode ? "Exit comparison mode" : "Compare up to 3 visits (selected with previous & next by default, or any within ±3 / Initial)"}
+									title={isCompareMode ? "Exit comparison mode" : "Compare up to 3 visits (selected with previous & next by default, or any 3 visits)"}
 								>
 									<ArrowLeftRight className="w-3.5 h-3.5" />
 									<span>Compare</span>
@@ -1097,11 +1097,8 @@ export function ObservationsView({
 									const isLatest = vIdx === visits.length - 1;
 									const isMilestone = milestoneVisitIndices.includes(vIdx);
 
-									// Compare Mode eligibility: Initial Visit (0), or within 3 visits of inspectorVisitIndex
+									// Compare Mode eligibility: any visit can be selected (up to 3 visits total)
 									const offset = vIdx - inspectorVisitIndex;
-									const isWithin3Visits = Math.abs(offset) <= 3;
-									const isAllowedInCompare = isBaseline || isWithin3Visits;
-									const isDisabledInCompare = isCompareMode && !isAllowedInCompare;
 									const isCompareTarget = isCompareMode && validCompareIndices.includes(vIdx);
 
 									const offsetTag = isBaseline && !isSelected
@@ -1114,7 +1111,6 @@ export function ObservationsView({
 										<button
 											key={v.d || vIdx}
 											ref={isSelected ? selectedScrubberRef : null}
-											disabled={isDisabledInCompare}
 											onClick={() => {
 												if (isCompareMode) {
 													if (isSelected) {
@@ -1123,7 +1119,7 @@ export function ObservationsView({
 													} else if (isCompareTarget) {
 														// Clicking already selected comparison target unselects it
 														setCompareVisitIndices((prev) => prev.filter((idx) => idx !== vIdx));
-													} else if (isAllowedInCompare) {
+													} else {
 														// Add this visit as comparison target (up to 2 other visits, 3 total)
 														setCompareVisitIndices((prev) => {
 															const filtered = prev.filter((idx) => idx !== inspectorVisitIndex && idx !== vIdx);
@@ -1143,26 +1139,22 @@ export function ObservationsView({
 													handleSelectVisit(vIdx);
 												}
 											}}
-											className={`flex-shrink-0 w-[calc((100%-32px)/5)] min-w-[120px] px-3.5 py-2.5 rounded-xl border text-[13px] font-medium transition-all flex flex-col items-center gap-1 group ${isDisabledInCompare
-												? "opacity-25 cursor-not-allowed pointer-events-none bg-muted/20 border-dashed border-border/40 text-muted-foreground/40 select-none"
-												: isCompareTarget
-													? "bg-primary text-primary-foreground border-primary shadow-xs font-bold ring-2 ring-primary/40 scale-[1.02]"
-													: isSelected
-														? "bg-primary text-primary-foreground border-primary shadow-xs font-bold scale-[1.02]"
-														: isCompareMode && isAllowedInCompare
-															? "bg-primary/10 text-primary border-primary/40 hover:bg-primary/20 hover:border-primary cursor-pointer"
-															: "bg-card text-foreground border-border/80 hover:bg-primary hover:text-primary-foreground hover:border-primary"
+											className={`flex-shrink-0 w-[calc((100%-32px)/5)] min-w-[120px] px-3.5 py-2.5 rounded-xl border text-[13px] font-medium transition-all flex flex-col items-center gap-1 group ${isCompareTarget
+												? "bg-primary text-primary-foreground border-primary shadow-xs font-bold ring-2 ring-primary/40 scale-[1.02]"
+												: isSelected
+													? "bg-primary text-primary-foreground border-primary shadow-xs font-bold scale-[1.02]"
+													: isCompareMode
+														? "bg-primary/10 text-primary border-primary/40 hover:bg-primary/20 hover:border-primary cursor-pointer"
+														: "bg-card text-foreground border-border/80 hover:bg-primary hover:text-primary-foreground hover:border-primary"
 												}`}
 											title={
-												isDisabledInCompare
-													? `Disabled in Compare Mode (Only Initial Visit and ±3 visits from Visit ${inspectorVisitIndex + 1} are selectable)`
-													: isCompareTarget
-														? `Comparing with Visit ${vIdx + 1} (Click to unselect)`
-														: isSelected
-															? `Selected Visit (Visit ${vIdx + 1})`
-															: isCompareMode && isAllowedInCompare
-																? `Click to compare Visit ${vIdx + 1} (${offsetTag}) with Visit ${inspectorVisitIndex + 1} (up to 3 visits total)`
-																: `Select Visit ${vIdx + 1}`
+												isCompareTarget
+													? `Comparing with Visit ${vIdx + 1} (Click to unselect)`
+													: isSelected
+														? `Selected Visit (Visit ${vIdx + 1})`
+														: isCompareMode
+															? `Click to compare Visit ${vIdx + 1} (${offsetTag}) with Visit ${inspectorVisitIndex + 1} (up to 3 visits total)`
+															: `Select Visit ${vIdx + 1}`
 											}
 										>
 											<span className="text-[13px] font-bold">
@@ -1177,9 +1169,9 @@ export function ObservationsView({
 													<span className="text-primary-foreground font-bold text-[13px]">
 														{isCompareMode ? "Selected" : isLatest ? "Latest" : isBaseline ? "Initial" : `#${vIdx + 1}`}
 													</span>
-												) : isCompareMode && isAllowedInCompare ? (
+												) : isCompareMode ? (
 													<span className="font-bold text-primary text-[13px]">
-														{vIdx}
+														#{vIdx + 1}
 													</span>
 												) : isLatest ? (
 													<span className="text-primary group-hover:text-white font-bold text-[13px]">Latest</span>
@@ -1188,7 +1180,7 @@ export function ObservationsView({
 												) : (
 													<span className="text-muted-foreground/75 group-hover:text-white text-[13px]">#{vIdx + 1}</span>
 												)}
-												{isMilestone && !isSelected && !isCompareTarget && !isDisabledInCompare && (
+												{isMilestone && !isSelected && !isCompareTarget && (
 													<span className="w-2 h-2 rounded-full bg-primary/50 group-hover:bg-white/80 inline-block ml-0.5" title="Clinical events/procedures" />
 												)}
 											</div>

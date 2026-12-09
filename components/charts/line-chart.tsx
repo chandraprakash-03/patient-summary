@@ -339,7 +339,7 @@ export function LineChart({
 					<span className="flex items-center gap-1">
 						<ScanLine className="w-3 h-3 text-primary" /> Macular Thickness (CMT)
 					</span>
-					<span className="text-[9px] text-muted-foreground font-medium">Normal: ≤ 280 µm</span>
+					{/* <span className="text-[9px] text-muted-foreground font-medium">Normal: ≤ 280 µm</span> */}
 				</div>
 				<div className="flex items-center justify-between text-[11px] font-mono">
 					{(selectedEye === "BE" || selectedEye === "RE") && (

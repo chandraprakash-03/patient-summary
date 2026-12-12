@@ -92,6 +92,10 @@ export default function PatientDetailPage() {
 		loadData();
 	}, [uid]);
 
+	// Strip markdown ### artifacts from streamed summary fields before storing/displaying
+	const cleanSummaryField = (text?: string | null) =>
+		text ? text.replace(/#{2,}/g, "").replace(/\n{3,}/g, "\n\n").trim() : "";
+
 	// Stream latest clinical summary via SSE in background for Patient Context sidebar
 	useEffect(() => {
 		if (!uid) return;
@@ -121,10 +125,10 @@ export default function PatientDetailPage() {
 						firstVisit: d.first_visit ?? prev?.firstVisit ?? "",
 						lastVisit: d.last_visit ?? prev?.lastVisit ?? "",
 						mrNo: d.mr_no ?? prev?.mrNo ?? "",
-						reSummary: d.re_summary ?? prev?.reSummary ?? "",
-						leSummary: d.le_summary ?? prev?.leSummary ?? "",
-						beSummary: d.be_summary ?? prev?.beSummary ?? "",
-						clinicalNote: d.clinical_note ?? prev?.clinicalNote ?? "",
+						reSummary: d.re_summary != null ? cleanSummaryField(d.re_summary) : prev?.reSummary ?? "",
+						leSummary: d.le_summary != null ? cleanSummaryField(d.le_summary) : prev?.leSummary ?? "",
+						beSummary: d.be_summary != null ? cleanSummaryField(d.be_summary) : prev?.beSummary ?? "",
+						clinicalNote: d.clinical_note != null ? cleanSummaryField(d.clinical_note) : prev?.clinicalNote ?? "",
 						createdAt: d.created_at ?? prev?.createdAt ?? "",
 					}));
 				} else if (payload?.type === "complete" && payload?.data) {
@@ -135,10 +139,10 @@ export default function PatientDetailPage() {
 						firstVisit: d.first_visit ?? "",
 						lastVisit: d.last_visit ?? "",
 						mrNo: d.mr_no ?? "",
-						reSummary: d.re_summary ?? "",
-						leSummary: d.le_summary ?? "",
-						beSummary: d.be_summary ?? "",
-						clinicalNote: d.clinical_note ?? "",
+						reSummary: cleanSummaryField(d.re_summary),
+						leSummary: cleanSummaryField(d.le_summary),
+						beSummary: cleanSummaryField(d.be_summary),
+						clinicalNote: cleanSummaryField(d.clinical_note),
 						createdAt: d.created_at ?? "",
 					});
 					setSummaryStreamVersion((v) => v + 1);

@@ -72,7 +72,7 @@ export function PatientContextSidebar({
 	const parseEyeText = (text: string): ParsedEyeSummary => {
 		if (!text) return { title: "", sections: [] };
 
-		const trimmed = text.replace(/(?:^|\s)#{2,}\s*$/g, "").trim();
+		const trimmed = text.replace(/#{2,}/g, "").replace(/\n{3,}/g, "\n\n").trim();
 		if (!trimmed) return { title: "", sections: [] };
 		// Look for standard headings: CURRENT STATUS, COURSE, DETAILS, PLAN, etc.
 		const headingRegex = /(CURRENT STATUS|COURSE|DETAILS|PLAN|IMPRESSION|DIAGNOSIS):\s*/gi;
@@ -88,21 +88,15 @@ export function PatientContextSidebar({
 		}
 
 		if (matches.length === 0) {
-			// No standard labeled headings; check for title line or return raw
+			// No standard labeled headings; return as normal paragraph text
 			const lines = trimmed
 				.split("\n")
 				.map((l) => l.trim())
-				.filter((l) => l && !/^#{2,}$/.test(l));
-			if (lines.length > 1) {
-				return {
-					title: lines[0],
-					sections: [{ heading: "SUMMARY", content: lines.slice(1).join(" ") }],
-				};
-			}
+				.filter(Boolean);
 			return {
 				title: "",
 				sections: [],
-				rawFallback: lines[0] || "",
+				rawFallback: lines.join(" "),
 			};
 		}
 
@@ -331,6 +325,7 @@ export function PatientContextSidebar({
 								sections={beData.sections}
 								rawFallback={beData.rawFallback}
 								isTyping={activeTypingSection === "be"}
+								isBilateral
 								isFirst
 							/>
 						)}
@@ -482,6 +477,7 @@ interface AccordionSectionProps {
 	sections: ParsedEyeSection[];
 	rawFallback?: string;
 	isTyping?: boolean;
+	isBilateral?: boolean;
 	isFirst?: boolean;
 }
 
@@ -495,6 +491,7 @@ function AccordionSection({
 	sections,
 	rawFallback,
 	isTyping = false,
+	isBilateral = false,
 	isFirst = false,
 }: AccordionSectionProps) {
 	const cursor = isTyping ? (
@@ -533,7 +530,13 @@ function AccordionSection({
 				<div className="pt-2 space-y-3">
 					{/* Eye condition title / diagnosis heading */}
 					{title && (
-						<h4 className="text-[15px] font-black text-[#0f2d4a] dark:text-slate-100 tracking-tight leading-snug">
+						<h4
+							className={
+								isBilateral
+									? "text-[13px] leading-relaxed font-medium text-slate-800 dark:text-slate-100"
+									: "text-[15px] font-black text-[#0f2d4a] dark:text-slate-100 tracking-tight leading-snug"
+							}
+						>
 							{title}
 							{sections.length === 0 && !rawFallback && cursor}
 						</h4>
